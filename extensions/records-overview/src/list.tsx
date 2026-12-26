@@ -6,7 +6,6 @@ import {
   Action,
   ContinuousList,
   DesignText,
-  glassStyle,
   PinnedEdge,
   palette,
   TabPlaceholder,
@@ -113,7 +112,7 @@ export function TimelineList(props: {
                         position: "sticky",
                         top: props.pinnedHeight,
                         zIndex: 1,
-                        ...glassStyle(p(), "date"),
+                        ...p().glass.date,
                         ...(!sampling() ? { backdropFilter: "none" as const } : {}),
                       }}
                     >

@@ -82,7 +82,7 @@ impl ModelField {
         let mut schema = match self.kind {
             PrivateFieldType::Text => json!({"type":"string","maxLength":self.text_limit()}),
             PrivateFieldType::Integer => json!({
-                "type":"integer","minimum":-9_007_199_254_740_991_i64,"maximum":9_007_199_254_740_991_i64
+                "type":"integer","minimum":-crate::MAX_SAFE_INTEGER,"maximum":crate::MAX_SAFE_INTEGER
             }),
             PrivateFieldType::Boolean => json!({"type":"boolean"}),
             PrivateFieldType::Day => {

@@ -322,7 +322,7 @@ fn bundled_today_and_review_use_the_default_records_day_entry_and_recover() -> R
     app.wait_for("id:extension-action-open-calendar")?;
     app.wait_for("id:extension-action-toggle-filters")?;
 
-    // Disabling Records must not open the old native view.
+    // With the Records provider disabled, its entry offers provider recovery.
     manager(&mut app)?;
     app.press_ready("text:记录总览")?;
     app.press_ready("Disable")?;
@@ -731,8 +731,7 @@ fn generated_review_provider_keeps_periods_currency_and_native_workflows() -> Re
     app.type_ready("label:One sentence", &long)?;
     app.press_ready("label:Back")?;
     app.wait_for("id:review-notes")?;
-    // The native Text keeps the whole note instead of splitting it at the
-    // legacy View protocol's text limit.
+    // The whole note is a single accessible text value.
     app.wait_for(&format!("text:{long}"))?;
     let saved = || {
         db.query_row::<String, _, _>(
@@ -1288,8 +1287,7 @@ fn generated_events_review_scrolls_real_kinds_records_and_observed_sleep() -> Re
         "B Events",
         event_provider("event-provider-b", "B Events", "B", true),
     )?;
-    // Legacy scoped data grants may be preselected in the install review;
-    // explicitly revoke this foreign provider's grant before mounting.
+    // Exercise the foreign provider without access to transactions.
     app.press_ready("text:B Events")?;
     let grants = rusqlite::Connection::open(database_in(dir.path())).unwrap();
     let read_finance = || -> bool {

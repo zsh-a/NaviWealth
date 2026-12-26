@@ -25,7 +25,7 @@ pub enum ProviderError {
 
 /// A safe error from one Review or model connection call.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum VisionFailure {
+pub enum ModelFailure {
     /// The request could not reach the configured service.
     Offline,
     /// No reply in time.

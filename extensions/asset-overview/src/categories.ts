@@ -14,7 +14,7 @@ export function categories(data: Portfolio | undefined) {
     ...(data && (data.accounts.total || data.archived_account_count)
       ? [{ value: "accounts", label: tr("账户") }]
       : []),
-    ...(data?.watchlist?.length ? [{ value: "watch", label: tr("自选") }] : []),
+    ...(data?.watchlist.length ? [{ value: "watch", label: tr("自选") }] : []),
     ...(data?.debts.total ? [{ value: "debts", label: tr("负债") }] : []),
   ];
   const active = data && (data.holdings.total || data.accounts.total || data.debts.total);

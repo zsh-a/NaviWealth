@@ -1,6 +1,6 @@
 //! Localized recovery copy and allowlisted diagnostic codes only.
 use crate::{
-    features::models::failure::{ProviderError, ResponseFailure, VisionFailure},
+    features::models::failure::{ModelFailure, ProviderError, ResponseFailure},
     i18n::Strings,
 };
 use navi_health::recognition::Lang;
@@ -11,12 +11,12 @@ fn localized(strings: &Strings, en: Copy, zh: Copy) -> Copy {
 }
 
 /// The title and copy that explain `failure`.
-pub fn failure_copy(strings: &'static Strings, failure: &VisionFailure) -> (&'static str, String) {
+pub fn failure_copy(strings: &'static Strings, failure: &ModelFailure) -> (&'static str, String) {
     let pair = |(title, body): (&'static str, &'static str)| (title, body.to_owned());
     let (title, body) = match failure {
-        VisionFailure::Offline => pair(strings.failure_offline),
-        VisionFailure::Timeout => pair(strings.failure_timeout),
-        VisionFailure::Truncated => pair(localized(
+        ModelFailure::Offline => pair(strings.failure_offline),
+        ModelFailure::Timeout => pair(strings.failure_timeout),
+        ModelFailure::Truncated => pair(localized(
             strings,
             (
                 "The model stopped before finishing",
@@ -27,9 +27,9 @@ pub fn failure_copy(strings: &'static Strings, failure: &VisionFailure) -> (&'st
                 "接收结果时，模型达到输出长度上限。请重试，或更换模型。",
             ),
         )),
-        VisionFailure::Response(detail) => pair(response_copy(strings, *detail)),
-        VisionFailure::Refused => pair(strings.failure_refused),
-        VisionFailure::Provider(error) => match error {
+        ModelFailure::Response(detail) => pair(response_copy(strings, *detail)),
+        ModelFailure::Refused => pair(strings.failure_refused),
+        ModelFailure::Provider(error) => match error {
             ProviderError::Unauthorized => pair(strings.failure_unauthorized),
             ProviderError::Forbidden | ProviderError::PermissionDenied => {
                 pair(strings.failure_forbidden)
@@ -202,10 +202,10 @@ fn response_copy(strings: &Strings, detail: ResponseFailure) -> Copy {
     }
 }
 
-pub(crate) fn diagnostic_code(failure: &VisionFailure) -> String {
+pub(crate) fn diagnostic_code(failure: &ModelFailure) -> String {
     match failure {
-        VisionFailure::Response(detail) => detail.code().into(),
-        VisionFailure::Provider(error) => match error {
+        ModelFailure::Response(detail) => detail.code().into(),
+        ModelFailure::Provider(error) => match error {
             ProviderError::Unauthorized => "HTTP 401".into(),
             ProviderError::Forbidden => "HTTP 403".into(),
             ProviderError::PermissionDenied => "model_permission_denied".into(),
@@ -217,10 +217,10 @@ pub(crate) fn diagnostic_code(failure: &VisionFailure) -> String {
                 format!("HTTP {status}")
             }
         },
-        VisionFailure::Offline => "provider_request_failed".into(),
-        VisionFailure::Timeout => "recognition_timeout".into(),
-        VisionFailure::Truncated => "provider_output_truncated".into(),
-        VisionFailure::Refused => "recognition_refused".into(),
+        ModelFailure::Offline => "provider_request_failed".into(),
+        ModelFailure::Timeout => "recognition_timeout".into(),
+        ModelFailure::Truncated => "provider_output_truncated".into(),
+        ModelFailure::Refused => "recognition_refused".into(),
     }
 }
 
@@ -231,8 +231,8 @@ mod tests {
     fn localized_details_distinguish_safe_failures() {
         for lang in [Lang::En, Lang::Zh] {
             let strings = crate::i18n::strings(lang);
-            let stream = failure_copy(strings, &VisionFailure::Response(ResponseFailure::Stream));
-            let length = failure_copy(strings, &VisionFailure::Truncated);
+            let stream = failure_copy(strings, &ModelFailure::Response(ResponseFailure::Stream));
+            let length = failure_copy(strings, &ModelFailure::Truncated);
             assert_ne!(stream.0, length.0);
             assert!(stream.1.contains("provider_stream_incomplete"));
             assert!(length.1.contains("provider_output_truncated"));
@@ -240,7 +240,7 @@ mod tests {
             assert!(
                 failure_copy(
                     strings,
-                    &VisionFailure::Provider(ProviderError::Rejected(413))
+                    &ModelFailure::Provider(ProviderError::Rejected(413))
                 )
                 .1
                 .contains("HTTP 413")

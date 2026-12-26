@@ -39,8 +39,8 @@ pub fn linked_receipts(id: &str) -> Result<Vec<navi_finance::statement::Report>,
         .map_err(|e| e.to_string())
 }
 
-// Each slice has its own dependency. Shared snapshots make repeated derived
-// reads cheap; the Vec-returning API remains available to existing callers.
+// Each slice publishes its own immutable snapshot. Readers share the rows;
+// writers use Arc::make_mut only when a committed change touches that slice.
 #[derive(Clone, Default, PartialEq)]
 pub(crate) struct Ledger {
     budget: Option<i64>,
@@ -228,11 +228,16 @@ pub(crate) fn publish_prices(
     });
 }
 
-pub fn transactions() -> Vec<Transaction> {
-    (*transactions_snapshot()).clone()
-}
-pub fn accounts() -> Vec<Account> {
-    (*accounts_snapshot()).clone()
+/// Ledger snapshots are ordered by (time, id) on load and after edits.
+/// An inclusive calendar interval maps to a half-open range of row indexes.
+pub(crate) fn transaction_range(
+    rows: &[Transaction],
+    first: jiff::civil::Date,
+    last: jiff::civil::Date,
+) -> std::ops::Range<usize> {
+    let start = rows.partition_point(|row| row.at.date() < first);
+    let end = rows.partition_point(|row| row.at.date() <= last);
+    start..end.max(start)
 }
 
 pub fn account_purpose(own: &Account) -> Option<AccountPurpose> {
@@ -269,9 +274,6 @@ pub fn set_account_archived(own: &Account, archived: bool) -> Result<(), reposit
     Ok(())
 }
 
-pub fn holdings() -> navi_finance::holdings::Book {
-    (*holdings_snapshot()).clone()
-}
 pub(crate) fn store_rates(rates: &[navi_finance::currency::FxRate]) -> Result<usize, String> {
     let changed = db::with(|c| navi_finance::currency::save_rates(c, rates))
         .ok_or("database unavailable")?
@@ -554,11 +556,6 @@ pub fn manual_quotes_for(security: &str) -> Vec<navi_finance::holdings::Quote> {
         .into_iter()
         .filter(|q| q.security == security)
         .collect()
-}
-
-#[cfg(test)]
-pub fn checks() -> Vec<repository::BalanceCheck> {
-    (*checks_snapshot()).clone()
 }
 
 pub fn record_transfer(
@@ -1063,9 +1060,12 @@ mod tests {
 
     fn assert_mirrors_match_disk() {
         db::with(|c| {
-            assert_eq!(transactions(), repository::transactions(c).unwrap());
-            assert_eq!(checks(), repository::balance_checks(c).unwrap());
-            assert_eq!(accounts(), repository::accounts(c).unwrap());
+            assert_eq!(
+                *transactions_snapshot(),
+                repository::transactions(c).unwrap()
+            );
+            assert_eq!(*checks_snapshot(), repository::balance_checks(c).unwrap());
+            assert_eq!(*accounts_snapshot(), repository::accounts(c).unwrap());
             assert_eq!(
                 *purposes_snapshot(),
                 repository::account_purposes(c).unwrap()
@@ -1098,7 +1098,7 @@ mod tests {
                 let check = repository::BalanceCheck { id: "opening".into(), account: own.clone(), actual: 900, day, checked_at: day.at(11,0,0,0) };
                 db::with(|c| c.execute_batch("CREATE TRIGGER fail_opening BEFORE INSERT ON finance_balance_checks BEGIN SELECT RAISE(ABORT,'full'); END;")).unwrap().unwrap();
                 assert!(confirm_opening(check.clone()).is_err());
-                assert!(accounts().contains(&own));
+                assert!(accounts_snapshot().contains(&own));
                 assert!(checks_snapshot().is_empty());
                 assert!(transactions_snapshot().is_empty());
                 assert_mirrors_match_disk();
@@ -1111,7 +1111,7 @@ mod tests {
                 )).unwrap().unwrap();
                 let new = Account::parse("资产:储蓄卡").unwrap();
                 assert!(edit_account(&own, &new, Some(AccountPurpose::Loan)).is_err());
-                assert!(accounts().contains(&own));
+                assert!(accounts_snapshot().contains(&own));
                 assert_mirrors_match_disk();
                 edit_account(&own, &new, Some(AccountPurpose::Bank)).unwrap();
                 let metric = db::with(|c| c.query_row(
@@ -1122,11 +1122,11 @@ mod tests {
                 let expense = journal::spend(Entry { id:"expense".into(), at:day.at(18,0,0,0), payee:String::new(), note:String::new(), source:Source::Manual }, &card, &defaults::other_expense(), 200).unwrap();
                 db::with(|c| c.execute_batch("CREATE TRIGGER fail_write BEFORE INSERT ON finance_postings BEGIN SELECT RAISE(ABORT,'full'); END;")).unwrap().unwrap();
                 assert!(save(expense.clone()).is_err());
-                assert!(!accounts().contains(&card));
+                assert!(!accounts_snapshot().contains(&card));
                 assert_mirrors_match_disk();
                 db::with(|c| c.execute_batch("DROP TRIGGER fail_write")).unwrap().unwrap();
                 save(expense).unwrap();
-                assert!(accounts().contains(&card));
+                assert!(accounts_snapshot().contains(&card));
                 load().unwrap();
                 assert_eq!(account_purpose(&new), Some(AccountPurpose::Bank));
                 assert_mirrors_match_disk();
@@ -1196,8 +1196,8 @@ mod tests {
                     restore_removed(&unavailable),
                     Err(RemovalError::Unavailable)
                 ));
-                assert!(transactions().is_empty());
-                assert!(checks().is_empty());
+                assert!(transactions_snapshot().is_empty());
+                assert!(checks_snapshot().is_empty());
 
                 db::open().unwrap();
                 load().unwrap();
@@ -1224,7 +1224,7 @@ mod tests {
                 save(ordinary.clone()).unwrap();
                 assert_mirrors_match_disk();
                 let original = snapshot();
-                let opening = transactions().into_iter().find(|t| t.id == "m").unwrap();
+                let opening = transactions_snapshot().iter().find(|t| t.id == "m").cloned().unwrap();
                 let mut stale = ordinary.clone();
                 stale.note = "stale snapshot".into();
                 assert!(matches!(remove(&stale), Err(RemovalError::Changed)));

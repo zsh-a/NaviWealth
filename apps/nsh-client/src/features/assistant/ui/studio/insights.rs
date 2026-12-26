@@ -334,7 +334,7 @@ pub(crate) fn row(
                             move || {
                                 row_button(move || {
                                     Panel::leave(panel, move || {
-                                        nav::open_records_day(day, nav::RecordsFocus::All)
+                                        nav::open_records_day(day, nav::RecordFocus::All)
                                     })
                                 })
                                 .min_h(px(48.))

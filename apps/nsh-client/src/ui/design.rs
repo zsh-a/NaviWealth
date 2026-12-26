@@ -19,11 +19,6 @@ pub struct Design;
 
 #[module]
 impl Design {
-    /// Saved built-in color theme ID (tracked across Rust Settings changes).
-    pub fn theme(_cx: &mut ModuleCx) -> Memo<String> {
-        computed(|| appearance::look().theme.id().into())
-    }
-
     /// The SDK caches both colors and material styles, not just the theme ID.
     pub fn palette_key(_cx: &mut ModuleCx) -> Memo<String> {
         computed(|| style_key(appearance::look()))
@@ -66,7 +61,6 @@ impl Design {
             format!("#{:08X}", u32::from(color.to_rgb()))
         };
         json!({
-            "theme": look.theme.id(),
             "paletteKey": style_key(look),
             "canvas": hex(p.canvas),
             "surface": hex(p.surface),

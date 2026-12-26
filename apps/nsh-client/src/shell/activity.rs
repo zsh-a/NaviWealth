@@ -1,7 +1,7 @@
 //! Presentation only. Each operation retains its own cancellation and recovery.
 use super::nav::{self, Route, Tab};
 use crate::{
-    features::{assistant, backup::workflow as backup, health::wearable, review::review_reading},
+    features::{assistant, backup::workflow as backup, health::wearable, review::reading},
     i18n::catalog::copy,
     platform::updates,
     ui::{Icon, Type, Typo, color, icon, material, toast},
@@ -66,10 +66,7 @@ fn running() -> Vec<Job> {
             wearable::sync_state() == wearable::SyncState::Syncing,
         ),
         (Job::Backup, backup::task() == Some(backup::Task::Backup)),
-        (
-            Job::Review,
-            review_reading::busy() && nav::tab() != Tab::Review,
-        ),
+        (Job::Review, reading::busy() && nav::tab() != Tab::Review),
         (Job::Update, updates::status() == updates::Check::Running),
     ]
     .into_iter()

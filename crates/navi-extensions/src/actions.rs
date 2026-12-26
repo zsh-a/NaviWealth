@@ -1,11 +1,10 @@
 //! Foreground non-view extension contracts. Every return is inert typed data;
 //! only the owning app may confirm a private patch or use a statement hint.
-use crate::{Fact, ImportRow, Txn, valid_extension_id};
+use crate::{Fact, ImportRow, MAX_SAFE_INTEGER, Txn, valid_extension_id};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::collections::HashSet;
 
-const SAFE_INTEGER: i64 = 9_007_199_254_740_991;
 pub const MAX_HOOK_BATCH_BYTES: usize = 1024 * 1024;
 pub const MAX_HOOK_BATCHES: usize = 12;
 fn text(value: &str, max: usize, empty: bool) -> bool {
@@ -27,7 +26,7 @@ pub fn valid_hook_receipt(id: &str) -> bool {
 fn txn(row: &Txn, committed: bool) -> bool {
     row.day.parse::<jiff::civil::Date>().is_ok()
         && row.minor != 0
-        && (-SAFE_INTEGER..=SAFE_INTEGER).contains(&row.minor)
+        && (-MAX_SAFE_INTEGER..=MAX_SAFE_INTEGER).contains(&row.minor)
         && row.payee.len() <= 1024
         && !row.payee.chars().any(char::is_control)
         && row.id.as_ref().is_none_or(|id| identity(id, 4096))
@@ -66,7 +65,7 @@ impl ControlValue {
 fn scalar(value: &ControlValue) -> bool {
     match value {
         ControlValue::Bool(_) => true,
-        ControlValue::Integer(n) => (-SAFE_INTEGER..=SAFE_INTEGER).contains(n),
+        ControlValue::Integer(n) => (-MAX_SAFE_INTEGER..=MAX_SAFE_INTEGER).contains(n),
         ControlValue::Text(s) => text(s, 1024, true),
     }
 }
@@ -301,7 +300,7 @@ impl ToolOutput {
             || self.facts.iter().any(|f| {
                 !valid_extension_id(&f.id)
                     || !text(&f.label, 80, false)
-                    || !(-SAFE_INTEGER..=SAFE_INTEGER).contains(&f.value)
+                    || !(-MAX_SAFE_INTEGER..=MAX_SAFE_INTEGER).contains(&f.value)
                     || !ids.insert(&f.id)
             })
         {

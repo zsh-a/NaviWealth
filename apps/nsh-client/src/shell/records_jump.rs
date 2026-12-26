@@ -15,7 +15,7 @@ use crate::{
     },
     i18n::{catalog::copy, s},
     infrastructure::clock,
-    shell::{nav, nav::RecordsFocus},
+    shell::nav,
     ui::{
         date_picker::{Limits, Picker, sheet},
         sheet::retained_after_close,
@@ -119,13 +119,10 @@ pub(crate) fn open(
     {
         return Err("Record dates unavailable".into());
     }
-    let today = clock::today();
-    let mut earliest = today.plus_days(1 - i32::from(spec.days));
-    let mut latest = today;
-    if let Scope::Review { from, to } = origin {
-        earliest = earliest.max(from.parse().map_err(|_| "Invalid review date")?);
-        latest = latest.min(to.parse().map_err(|_| "Invalid review date")?);
-    }
+    let window = origin
+        .read_window(clock::today().0, spec.days)
+        .ok_or("Date outside granted record window")?;
+    let (earliest, latest) = (Day(*window.start()), Day(*window.end()));
     let parsed: Day = day.parse().map_err(|_| "Invalid records date")?;
     if parsed.to_string() != day || parsed < earliest || parsed > latest {
         return Err("Date outside granted record window".into());
@@ -149,18 +146,6 @@ pub(crate) fn open(
         host.open.set(true);
     });
     Ok(())
-}
-
-fn native_focus(focus: RecordFocus) -> RecordsFocus {
-    match focus {
-        RecordFocus::All => RecordsFocus::All,
-        RecordFocus::Transaction => RecordsFocus::Transactions,
-        RecordFocus::Meal => RecordsFocus::Meal,
-        RecordFocus::Body => RecordsFocus::Body,
-        RecordFocus::Weight => RecordsFocus::Weight,
-        RecordFocus::Garmin => RecordsFocus::Garmin,
-        RecordFocus::Event => RecordsFocus::Event,
-    }
 }
 
 pub(crate) fn host() -> impl IntoElement {
@@ -295,7 +280,7 @@ pub(crate) fn host() -> impl IntoElement {
                                 {
                                     nav::pop();
                                 }
-                                nav::open_records_day(day, native_focus(request.filter));
+                                nav::open_records_day(day, request.filter);
                             }
                         }
                     }

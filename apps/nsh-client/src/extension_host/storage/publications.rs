@@ -1,8 +1,8 @@
 //! Reactive native publications. Only typed facts and suggestions are cached;
 //! UI state and component lifecycle belong to NSH.
 use crate::extension_host::{
-    Activity, Extension, append_audit, audit_changed, bridge::native_pages, clock, get, installed,
-    revision, tasks, with_db,
+    Activity, Extension, append_audit, audit_changed, bridge::native_pages, clock, get,
+    inputs as ext_inputs, installed, revision, tasks, with_db,
 };
 use crate::features::finance::ledger;
 use navi_extensions::{Fact, Inputs, Permission, Scope, SharedInput, Slot, Suggestion};
@@ -168,7 +168,7 @@ pub fn request_slot(slot: Slot, scope: Scope, only: Option<&str>) {
         .into_iter()
         .filter(|owner| permitted(owner, slot) && only.is_none_or(|id| owner.manifest().id == id))
     {
-        let Ok(inputs) = native_pages::observations(&owner, scope.clone()) else {
+        let Ok(inputs) = ext_inputs::build(owner.manifest(), &owner.granted, scope.clone()) else {
             continue;
         };
         if cache().with(|c| {
@@ -233,7 +233,10 @@ pub fn request_slot(slot: Slot, scope: Scope, only: Option<&str>) {
                         && Funding::for_slot(current, slot) == entry.funding
                         && revision(&id) == entry.revision
                 })
-                .and_then(|current| native_pages::observations(&current, entry.scope.clone()).ok());
+                .and_then(|current| {
+                    ext_inputs::build(current.manifest(), &current.granted, entry.scope.clone())
+                        .ok()
+                });
             if current.as_ref() != Some(&inputs) {
                 return;
             }
@@ -279,7 +282,8 @@ fn valid_facts(owner: &Extension, facts: &[Fact]) -> bool {
                     .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
                 && !f.label.trim().is_empty()
                 && f.label.chars().count() <= 80
-                && f.value.unsigned_abs() <= 9_007_199_254_740_991
+                && (-navi_extensions::MAX_SAFE_INTEGER..=navi_extensions::MAX_SAFE_INTEGER)
+                    .contains(&f.value)
                 && !facts[..i].iter().any(|prev| prev.id == f.id)
                 && ((owner.manifest().record_kinds.is_empty()
                     && !owner.manifest().owner_defined_kinds)
@@ -308,13 +312,13 @@ fn available(p: &Publication) -> Option<Extension> {
     let owner = get(&p.owner).filter(|owner| {
         permitted(owner, p.slot) && owner == &p.owner_snapshot && revision(&p.owner) == p.revision
     })?;
-    let mut current =
-        crate::extension_host::inputs::build(owner.manifest(), &owner.granted, p.scope.clone());
-    current.storage = crate::extension_host::storage(&p.owner).ok()?;
-    current.shared = p.inputs.shared.clone();
-    if let Some(rows) = current.transactions.as_mut() {
-        rows.retain(|row| row.minor.unsigned_abs() <= 9_007_199_254_740_991);
-    }
+    let current = ext_inputs::with_shared(
+        owner.manifest(),
+        &owner.granted,
+        p.scope.clone(),
+        p.inputs.shared.clone(),
+    )
+    .ok()?;
     (current == p.inputs && Funding::for_slot(&owner, p.slot) == p.funding).then_some(owner)
 }
 pub(in crate::extension_host) fn published_facts_checked(

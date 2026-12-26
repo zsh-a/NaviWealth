@@ -239,7 +239,7 @@ fn difference_row(item: Difference, currency: &str) -> impl IntoElement {
         } else {
             nav::open_records_day(
                 navi_health::meal::Day(item.day),
-                nav::RecordsFocus::Transactions,
+                nav::RecordFocus::Transaction,
             );
         }
     })

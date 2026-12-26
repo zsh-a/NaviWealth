@@ -839,9 +839,7 @@ impl AssetArchiveResult {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{
-        Command, Effect, Inputs, Interaction, PageRequest, Permission, Query, QueryKind, Slot,
-    };
+    use crate::{Command, Inputs, PageRequest, Permission, Query};
     use serde_json::json;
 
     #[test]
@@ -898,29 +896,6 @@ mod tests {
             limit: 16,
         }
     }
-    fn effect(query: Query) -> Effect {
-        Effect::Query {
-            id: "q".into(),
-            query,
-        }
-    }
-    fn owner_action(
-        command: Command,
-        manifest: &Manifest,
-        grants: &[Permission],
-        inputs: &Inputs,
-    ) -> Result<(), String> {
-        Effect::Command { command }.check_context(
-            manifest,
-            grants,
-            inputs,
-            Some(&Interaction::Action {
-                id: "open".into(),
-                payload: None,
-            }),
-        )
-    }
-
     #[test]
     fn semantic_entries_require_declared_grants_and_distinct_routes() {
         let mut manifest = manifest();
@@ -941,51 +916,48 @@ mod tests {
             tab: crate::PageTab::Assets,
         };
         let today = inputs(tab.clone()).today;
-        let breakdown = |period, end: &str| {
-            effect(Query::AssetHistoryBreakdown {
-                period,
-                end: end.into(),
-                page: page(),
-            })
+        let breakdown = |period, end: &str| Query::AssetHistoryBreakdown {
+            period,
+            end: end.into(),
+            page: page(),
         };
         let day = breakdown(AssetHistoryPeriod::Day, &today);
         assert!(
-            day.check_context(&manifest, &grant, &inputs(tab.clone()), None)
+            day.check_context(&manifest, &grant, &inputs(tab.clone()))
                 .is_ok()
         );
         assert!(
-            day.check_context(&manifest, &grant, &inputs(Scope::Page), None)
+            day.check_context(&manifest, &grant, &inputs(Scope::Page))
                 .is_ok()
         );
         assert!(
             day.check_context(
                 &manifest,
                 &[Permission::ReadPortfolio],
-                &inputs(tab.clone()),
-                None
+                &inputs(tab.clone())
             )
             .is_err()
         );
         assert!(
             breakdown(AssetHistoryPeriod::Day, "2026-12-01")
-                .check_context(&manifest, &grant, &inputs(tab.clone()), None)
+                .check_context(&manifest, &grant, &inputs(tab.clone()))
                 .is_err()
         );
         assert!(
             breakdown(AssetHistoryPeriod::Week, &today)
-                .check_context(&manifest, &grant, &inputs(tab.clone()), None)
+                .check_context(&manifest, &grant, &inputs(tab.clone()))
                 .is_ok()
         );
         assert!(
             breakdown(AssetHistoryPeriod::Comparison, &today)
-                .check_context(&manifest, &grant, &inputs(tab), None)
+                .check_context(&manifest, &grant, &inputs(tab))
                 .is_err()
         );
         let records = Scope::Tab {
             tab: crate::PageTab::Records,
         };
         assert!(
-            day.check_context(&manifest, &grant, &inputs(records), None)
+            day.check_context(&manifest, &grant, &inputs(records))
                 .is_err()
         );
     }
@@ -1027,11 +999,11 @@ mod tests {
     fn cursor_opens_full_history_and_explains_the_range_it_shows() {
         let manifest = manifest();
         let grant = [Permission::ReadAssetHistory];
-        let full = effect(Query::AssetHistory {
+        let full = Query::AssetHistory {
             period: AssetHistoryPeriod::All,
             page: page(),
             gaps: page(),
-        });
+        };
         let cursor = |day: &str| {
             inputs(Scope::Feature {
                 route: "history-at".into(),
@@ -1039,33 +1011,31 @@ mod tests {
             })
         };
         let day = cursor("2026-12-03");
-        full.check_context(&manifest, &grant, &day, None).unwrap();
-        assert!(full.check_context(&manifest, &[], &day, None).is_err());
+        full.check_context(&manifest, &grant, &day).unwrap();
+        assert!(full.check_context(&manifest, &[], &day).is_err());
         for invalid in ["", "2026-02-29", "2026-12-07"] {
             assert!(
-                full.check_context(&manifest, &grant, &cursor(invalid), None)
+                full.check_context(&manifest, &grant, &cursor(invalid))
                     .is_err()
             );
         }
         // The same frame explains the range it shows, and nothing outside it.
-        let details = |period, end: &str| {
-            effect(Query::AssetHistoryBreakdown {
-                period,
-                end: end.into(),
-                page: page(),
-            })
+        let details = |period, end: &str| Query::AssetHistoryBreakdown {
+            period,
+            end: end.into(),
+            page: page(),
         };
         details(AssetHistoryPeriod::All, "2026-12-04")
-            .check_context(&manifest, &grant, &day, None)
+            .check_context(&manifest, &grant, &day)
             .unwrap();
         assert!(
             details(AssetHistoryPeriod::Comparison, "2026-12-04")
-                .check_context(&manifest, &grant, &day, None)
+                .check_context(&manifest, &grant, &day)
                 .is_err()
         );
         assert!(
             details(AssetHistoryPeriod::All, "2026-12-04")
-                .check_context(&manifest, &[], &day, None)
+                .check_context(&manifest, &[], &day)
                 .is_err()
         );
     }
@@ -1074,16 +1044,16 @@ mod tests {
     fn history_is_separately_granted_and_requires_exact_semantic_scope() {
         let manifest = manifest();
         let grant = [Permission::ReadAssetHistory];
-        let comparison = effect(Query::AssetHistory {
+        let comparison = Query::AssetHistory {
             period: AssetHistoryPeriod::Comparison,
             page: page(),
             gaps: page(),
-        });
-        let standard = effect(Query::AssetHistory {
+        };
+        let standard = Query::AssetHistory {
             period: AssetHistoryPeriod::All,
             page: page(),
             gaps: page(),
-        });
+        };
         for (scope, valid, has_comparison) in [
             (history_scope("", ""), true, false),
             (history_scope("2026-01-02", "2026-12-03"), true, true),
@@ -1108,39 +1078,35 @@ mod tests {
         ] {
             let inputs = inputs(scope);
             assert_eq!(
-                standard
-                    .check_context(&manifest, &grant, &inputs, None)
-                    .is_ok(),
+                standard.check_context(&manifest, &grant, &inputs).is_ok(),
                 valid
             );
             assert_eq!(
-                comparison
-                    .check_context(&manifest, &grant, &inputs, None)
-                    .is_ok(),
+                comparison.check_context(&manifest, &grant, &inputs).is_ok(),
                 has_comparison
             );
             assert!(
                 standard
-                    .check_context(&manifest, &[Permission::ReadPortfolio], &inputs, None)
+                    .check_context(&manifest, &[Permission::ReadPortfolio], &inputs)
                     .is_err()
             );
         }
-        let month = effect(Query::AssetHistory {
+        let month = Query::AssetHistory {
             period: AssetHistoryPeriod::Month,
             page: page(),
             gaps: page(),
-        });
+        };
         let tab = inputs(Scope::Tab {
             tab: crate::PageTab::Assets,
         });
-        assert!(month.check_context(&manifest, &grant, &tab, None).is_err());
+        assert!(month.check_context(&manifest, &grant, &tab).is_err());
         let inputs = inputs(history_scope("2026-12-02", "2026-12-04"));
-        let bad = effect(Query::AssetHistoryBreakdown {
+        let bad = Query::AssetHistoryBreakdown {
             period: AssetHistoryPeriod::Comparison,
             end: "2026-12-05".into(),
             page: page(),
-        });
-        assert!(bad.check_context(&manifest, &grant, &inputs, None).is_err());
+        };
+        assert!(bad.check_context(&manifest, &grant, &inputs).is_err());
         let target = AssetHistoryAction::HistoricalRate {
             period: AssetHistoryPeriod::Comparison,
             currency: "USD".into(),
@@ -1148,13 +1114,9 @@ mod tests {
             to: "2026-12-04".into(),
         };
         assert!(
-            owner_action(
-                Command::AssetHistoryAction { target },
-                &manifest,
-                &grant,
-                &inputs
-            )
-            .is_err()
+            Command::AssetHistoryAction { target }
+                .check_context(&manifest, &grant, &inputs)
+                .is_err()
         );
     }
 
@@ -1233,34 +1195,24 @@ mod tests {
             AssetArchiveKind::ArchivedAccounts,
             AssetArchiveKind::ClosedHoldings,
         ] {
-            let query = effect(Query::AssetArchive { kind, page: page() });
-            assert!(
-                query
-                    .check_context(&manifest, &grant, &assets, None)
-                    .is_ok()
-            );
+            let query = Query::AssetArchive { kind, page: page() };
+            assert!(query.check_context(&manifest, &grant, &assets).is_ok());
             for scope in [Scope::Page, history_scope("", "")] {
                 assert!(
                     query
-                        .check_context(&manifest, &grant, &inputs(scope), None)
+                        .check_context(&manifest, &grant, &inputs(scope))
                         .is_err()
                 );
             }
             assert!(
                 query
-                    .check_context(&manifest, &[Permission::ReadAssetHistory], &assets, None)
+                    .check_context(&manifest, &[Permission::ReadAssetHistory], &assets)
                     .is_err()
             );
         }
-        let reply = Interaction::QueryResult {
-            id: "q".into(),
-            query: QueryKind::AssetArchive,
-            value: json!({
+        let archive: AssetArchiveResult = serde_json::from_value(json!({
                 "kind":"archived-accounts","page":{"offset":0,"limit":16,"total":1,"items":[{"type":"account","id":"负债/HKD:Card","name":"Card","currency":"HKD","balance_minor":"-9007199254740993","kind":"liability","purpose":"Credit card"}]}
-            }),
-        };
-        reply
-            .check(&manifest, &grant, &assets, Slot::ExtensionPage)
-            .unwrap();
+            })).unwrap();
+        archive.check(&assets.today).unwrap();
     }
 }

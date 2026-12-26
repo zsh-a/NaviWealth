@@ -529,7 +529,7 @@ pub fn pasta_today() -> Vec<(String, String)> {
     vec![("fixture.meals".to_owned(), encode_meals(&[meal]))]
 }
 
-/// A simple saved meal fixture for editing, without the retired creation form.
+/// A saved meal fixture for editing.
 pub fn food_meal(name: &str, grams: f64, per_100g: Nutrients) -> Meal {
     Meal {
         id: format!("fixture-{name}"),
@@ -721,8 +721,7 @@ impl ConversationNavigation for Headless {
     }
 }
 
-/// Creates the app's database under `dir` (one start and stop) and opens it, so a flow can
-/// seed what V5 only adds through AI cards: accounts, holdings and trades.
+/// Start once to run all migrations, then open the database for fixture data.
 pub fn prepared_db(dir: &Path) -> rusqlite::Connection {
     drop(start_in(Some(dir), Vec::new(), None));
     rusqlite::Connection::open(database_in(dir)).expect("the database opens")

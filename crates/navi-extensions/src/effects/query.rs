@@ -661,7 +661,7 @@ impl QueryKind {
             }
             Self::Spending => spending_range(manifest, inputs).map(|_| ()),
             Self::Health => health_range(manifest, inputs).map(|_| ()),
-            Self::IntegrationStatus if general_scope(&inputs.scope) => Ok(()),
+            Self::IntegrationStatus if inputs.scope.is_general() => Ok(()),
             Self::IntegrationStatus => Err("integration status needs general scope".into()),
             Self::Records | Self::Record | Self::RecordDays | Self::PendingDrafts => {
                 record_range(manifest, inputs).map(|_| ())
@@ -671,7 +671,7 @@ impl QueryKind {
             Self::PrivateRows | Self::ServiceCall => Ok(()),
             Self::PortfolioHistory => portfolio_history_range(manifest, inputs).map(|_| ()),
             Self::Portfolio
-                if general_scope(&inputs.scope)
+                if inputs.scope.is_general()
                     && !matches!(inputs.scope, Scope::Review { .. }) =>
             {
                 Ok(())

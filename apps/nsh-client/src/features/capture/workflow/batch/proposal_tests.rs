@@ -105,13 +105,16 @@ fn exercise() -> Result<(), String> {
     });
     let receipt = capture::confirm_review(&draft)?;
     let hsbc = Account::parse("资产/HKD:HSBC").map_err(|e| e.to_string())?;
-    if !finance::accounts().contains(&hsbc)
+    if !finance::accounts_snapshot().contains(&hsbc)
         || finance::account_purpose(&hsbc) != Some(navi_finance::account::AccountPurpose::Bank)
     {
         return Err("account not created with its purpose".into());
     }
-    let balance =
-        navi_finance::journal::balance_on(&finance::transactions(), &hsbc, clock::today().0);
+    let balance = navi_finance::journal::balance_on(
+        finance::transactions_snapshot().iter(),
+        &hsbc,
+        clock::today().0,
+    );
     if balance != 50_000 {
         return Err(format!("opening balance {balance}"));
     }
@@ -130,11 +133,11 @@ fn exercise() -> Result<(), String> {
     }
     finance::set_monthly_budget(Some(400_000))?;
     assert!(undo(&receipt).is_err());
-    assert!(finance::accounts().contains(&hsbc));
+    assert!(finance::accounts_snapshot().contains(&hsbc));
     finance::set_monthly_budget(Some(500_000))?;
     undo(&receipt)?;
-    if finance::accounts().contains(&hsbc)
-        || finance::transactions()
+    if finance::accounts_snapshot().contains(&hsbc)
+        || finance::transactions_snapshot()
             .iter()
             .any(|t| t.postings.iter().any(|p| p.account == hsbc))
     {

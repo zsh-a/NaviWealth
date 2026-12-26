@@ -397,6 +397,62 @@ fn meal_and_money_detail_sheets_require_confirmation_and_report_only_the_linked_
 }
 
 #[test]
+fn day_outside_provider_window_keeps_empty_selection_and_steps_between_recorded_dates()
+-> Result<(), String> {
+    use common::provider::{Provider, Reply, send};
+    use navi_finance::{
+        account::{Account, defaults},
+        journal, repository,
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let db = prepared_db(dir.path());
+    let selected = today().plus_days(-4000);
+    let cash = Account::parse("资产:Wallet").unwrap();
+    for (offset, name) in [(-2, "Earlier lunch"), (3, "Later dinner")] {
+        let transaction = journal::spend(
+            journal::Entry {
+                id: format!("archived-{offset}"),
+                at: selected.plus_days(offset).0.at(9, 0, 0, 0),
+                payee: name.into(),
+                note: String::new(),
+                source: journal::Source::Manual,
+            },
+            &cash,
+            &defaults::other_expense(),
+            3150,
+        )
+        .unwrap();
+        repository::save(&db, &transaction).unwrap();
+    }
+    drop(db);
+    let provider = Provider::new(vec![
+        Reply::Tool(
+            "open-day",
+            "prepare_actions",
+            json!({"actions":[{"name":"records.day","day":selected}]}),
+        ),
+        Reply::Text("Open the selected day."),
+    ]);
+    let (mut app, _) = start_in(Some(dir.path()), provider.account(), None);
+    app.press_ready("label:Personal Agent")?;
+    send(&mut app, "Show that day.")?;
+    app.wait_for("text:Open the selected day.")?;
+    app.press_ready(&format!("text:Records for date · {selected}"))?;
+    app.wait_for("id:native-records-day")?;
+    assert!(!app.shows("text:Earlier lunch") && !app.shows("text:Later dinner"));
+    app.press_ready("label:Previous day")?;
+    app.wait_for("text:Earlier lunch")?;
+    assert!(!app.screen().enabled("label:Previous day")?);
+    app.press_ready("label:Next day")?;
+    app.wait_for("text:Later dinner")?;
+    assert!(!app.shows("text:Earlier lunch"));
+    assert!(!app.screen().enabled("label:Next day")?);
+    app.press_ready("label:Back")?;
+    app.wait_for("label:Message")?;
+    Ok(())
+}
+
+#[test]
 fn extension_day_renders_all_exact_currency_totals_at_large_text() -> Result<(), String> {
     use navi_finance::{
         account::{Account, AccountKind},

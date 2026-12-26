@@ -11,8 +11,9 @@ apps/nsh-client/
   src/
     app/              startup, foreground services and desktop preview
     shell/            routes, native actions, presentation, dock and retained slots
-    features/         assistant, capture, finance, health, records, review, import,
-                      extensions, models, backup and settings; each owns its ui/
+    features/         capture, import, records, finance, dining, health, metrics,
+                      goals, reminders, review, assistant, models, extensions,
+                      backup, storage and settings; native screens live in ui/
     extension_host/   registry, runtime, queries, effects, capabilities and NSH bridge
     infrastructure/   SQLite lifecycle, backup formats, photos, TLS, diagnostics and tasks
     platform/         incoming shares, capture services, keyboard and system updates

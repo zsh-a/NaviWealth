@@ -159,7 +159,7 @@ export type RecordInput =
       owner: string;
       day: string;
       at_ms: number;
-      kind: Readonly<RecordKind>;
+      kind: Readonly<Required<RecordKind>>;
       value: Readonly<EventValue>;
     };
 export type FactUnit = "count" | "cny_minor" | "milligrams" | "milligrams_per_cup";

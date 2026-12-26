@@ -8,11 +8,11 @@ From a clean `main` branch, after committing the intended product changes:
 
 ```bash
 ./tool/release.sh
-# Optional explicit version and user-facing release notes:
-./tool/release.sh --version 1.0.0 --notes "Release highlights"
+# To choose a specific higher version, set NEXT_VERSION first:
+./tool/release.sh --version "$NEXT_VERSION" --notes "Release highlights"
 ```
 
-For the first API 4 release, specify `--version 1.0.0`. Tell owners to export and [convert](../guides/backup-restore.md) **before upgrading**. The release command and CI reject versions below the highest minimum host version in the committed offline catalog (currently 1.0.0). Publish it separately after the APK is available; leave the previous catalog and its assets intact.
+The release command and CI reject versions below the highest minimum host version in the [offline catalog](../../extensions/store-offline.json). Publish the Store catalog separately after the APK is available. Keep the previous catalog and its assets intact.
 
 The command checks remote history, increments the patch version (unless
 specified) and Android build number, synchronizes `nsh.json`, `Cargo.toml` and
@@ -67,7 +67,7 @@ GitHub Release contains all three files. A manual dispatch with
 
 ## Backup converter on GitHub Pages
 
-Before announcing the first 1.0 upgrade, check the frozen export with `./tool/check.sh --ci converter`. In **Settings → Pages**, select **GitHub Actions** as the source. Run [Publish backup converter](../../.github/workflows/backup-pages.yml) manually from the tested `main` revision. The workflow replaces the Pages site with the static converter. It does not publish an APK or Store packages.
+Before publishing a converter change, check the frozen export with `./tool/check.sh --ci converter`. In **Settings → Pages**, select **GitHub Actions** as the source. Run [Publish backup converter](../../.github/workflows/backup-pages.yml) manually from the tested `main` revision. The workflow replaces the Pages site with the static converter. It does not publish an APK or Store packages.
 
 Open [the converter](https://zsh-a.github.io/NaviWealth/convert/) and test the offline download with the synthetic fixture before sharing the link. To roll back, revert the converter change on main and publish the tested revision again.
 

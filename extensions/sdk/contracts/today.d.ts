@@ -60,8 +60,8 @@ export type TodaySummary = {
     summary: WearableDayInput | null;
     last_sync_day: string | null;
   };
-  /** Monthly CNY budget pace for today (host-computed, exact minor units); absent without a budget. */
-  budget?: {
+  /** Monthly CNY budget pace for today (host-computed, exact minor units); null without a budget. */
+  budget: {
     monthly_minor: string;
     spent_before_minor: string;
     days_left: number;

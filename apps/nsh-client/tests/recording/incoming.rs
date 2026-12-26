@@ -403,7 +403,7 @@ fn statement_review_selects_exact_rows_confirms_and_undoes_only_the_batch() -> R
     let file = copy(
         source.path(),
         "s1",
-        include_bytes!("../fixtures/statement-v5.csv"),
+        include_bytes!("../fixtures/statement-review.csv"),
     );
     let mut app = share_in(data.path(), "", vec![(&file, "review.csv", "text/csv")]);
     app.wait_for("text:/^review.csv · /")?;

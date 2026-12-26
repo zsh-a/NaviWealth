@@ -1,10 +1,6 @@
 //! Typed, read-only local health data. A day with no recorded measurement
 //! is absent; neither the wire nor the host fabricates zero observations.
-use crate::{
-    EventValue, Manifest, Permission, RecordKind, Scope, SharedInput,
-    io::{civil as day, recent_range},
-    is_owner_kind_id, valid_extension_id,
-};
+use crate::{EventValue, RecordKind, io::civil as day, valid_extension_id};
 use jiff::civil::Date;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -81,7 +77,8 @@ fn label(value: &str, max: usize) -> bool {
     !value.trim().is_empty() && value.chars().count() <= max && !value.chars().any(char::is_control)
 }
 fn timestamp(value: i64) -> bool {
-    (0..=9_007_199_254_740_991).contains(&value) && jiff::Timestamp::from_millisecond(value).is_ok()
+    (0..=crate::MAX_SAFE_INTEGER).contains(&value)
+        && jiff::Timestamp::from_millisecond(value).is_ok()
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -226,19 +223,18 @@ pub struct HealthInput {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub garmin: Option<Vec<WearableDayInput>>,
 }
-fn rows_valid<T: DayRow>(rows: &Option<Vec<T>>) -> bool {
-    rows.as_ref().is_none_or(|rows| {
-        let mut days = HashSet::new();
-        rows.len() <= 366 && rows.iter().all(|r| r.valid() && days.insert(r.day()))
-    })
-}
 fn keep_rows<T: DayRow>(rows: &mut Option<Vec<T>>, allowed: bool, range: Option<(Date, Date)>) {
     if !allowed {
         *rows = None;
         return;
     }
     if let Some(rows) = rows {
-        rows.retain(|row| row.valid() && in_range(row.day(), range));
+        rows.retain(|row| {
+            row.valid()
+                && range.is_some_and(|(first, last)| {
+                    day(row.day()).is_some_and(|date| (first..=last).contains(&date))
+                })
+        });
         rows.sort_by(|a, b| a.day().cmp(b.day()));
         // Conflicting duplicate daily entries cannot invent a selected value.
         let mut seen = HashSet::new();
@@ -251,31 +247,13 @@ fn keep_rows<T: DayRow>(rows: &mut Option<Vec<T>>, allowed: bool, range: Option<
     }
 }
 impl HealthInput {
-    pub fn includes(&self, kind: HealthSeriesKind) -> bool {
+    fn includes(&self, kind: HealthSeriesKind) -> bool {
         match kind {
             HealthSeriesKind::Nutrition => self.nutrition.is_some(),
             HealthSeriesKind::Weight => self.weight.is_some(),
             HealthSeriesKind::Body => self.body.is_some(),
             HealthSeriesKind::Garmin => self.garmin.is_some(),
         }
-    }
-    pub fn check_sample(&self, spec: &HealthSpec) -> Result<(), String> {
-        if [
-            HealthSeriesKind::Nutrition,
-            HealthSeriesKind::Weight,
-            HealthSeriesKind::Body,
-            HealthSeriesKind::Garmin,
-        ]
-        .into_iter()
-        .any(|kind| self.includes(kind) && !spec.series.contains(&kind))
-            || !rows_valid(&self.nutrition)
-            || !rows_valid(&self.weight)
-            || !rows_valid(&self.body)
-            || !rows_valid(&self.garmin)
-        {
-            return Err("invalid or undeclared health sample series".into());
-        }
-        Ok(())
     }
     /// Keeps only declared series and valid observations in the inclusive
     /// authorized date range. A missing range retains no observations.
@@ -367,18 +345,10 @@ pub enum RecordInput {
     },
 }
 impl RecordInput {
-    pub fn day(&self) -> &str {
+    fn day(&self) -> &str {
         match self {
             Self::Meal { day, .. } | Self::Body { day, .. } | Self::Event { day, .. } => day,
             Self::Garmin { summary } => &summary.day,
-        }
-    }
-    pub fn health_kind(&self) -> Option<HealthRecordKind> {
-        match self {
-            Self::Meal { .. } => Some(HealthRecordKind::Meal),
-            Self::Body { .. } => Some(HealthRecordKind::Body),
-            Self::Garmin { .. } => Some(HealthRecordKind::Garmin),
-            Self::Event { .. } => None,
         }
     }
     pub fn check(&self) -> Result<(), String> {
@@ -437,96 +407,4 @@ impl RecordInput {
             Err("invalid selected health or event record".into())
         }
     }
-    pub fn allowed(
-        &self,
-        manifest: &Manifest,
-        scope: &Scope,
-        today: &str,
-        granted: &[Permission],
-        shared_grants: Option<&[String]>,
-        shared: &[SharedInput],
-    ) -> bool {
-        if self.check().is_err() {
-            return false;
-        }
-        match (self, scope) {
-            (Self::Meal { id, day, .. }, Scope::Meal { id: selected }) if id == selected => {
-                health_record_allowed(manifest, HealthRecordKind::Meal, day, today, granted)
-            }
-            (Self::Body { day, .. }, Scope::Body { day: selected }) if day == selected => {
-                health_record_allowed(manifest, HealthRecordKind::Body, day, today, granted)
-            }
-            (Self::Garmin { summary }, Scope::Garmin { day: selected })
-                if summary.day == *selected =>
-            {
-                health_record_allowed(
-                    manifest,
-                    HealthRecordKind::Garmin,
-                    &summary.day,
-                    today,
-                    granted,
-                )
-            }
-            (
-                Self::Event {
-                    id,
-                    owner,
-                    day,
-                    kind,
-                    ..
-                },
-                Scope::Event {
-                    owner: expected,
-                    id: selected,
-                },
-            ) if id == selected && owner == expected => {
-                if owner == &manifest.id {
-                    manifest.inputs.events_days.is_some_and(|days| {
-                        in_range(
-                            day,
-                            recent_range(today, &Scope::Today, days.saturating_add(1)),
-                        )
-                    }) && (manifest
-                        .record_kinds
-                        .iter()
-                        .any(|declared| declared.id == kind.id && declared.value == kind.value)
-                        || (manifest.owner_defined_kinds && is_owner_kind_id(&kind.id)))
-                } else {
-                    manifest.dependencies.iter().any(|dep| {
-                        dep.provider == *owner
-                            && dep.record_kinds.contains(&kind.id)
-                            && dep.events_days.is_some_and(|days| {
-                                in_range(day, recent_range(today, &Scope::Today, days))
-                            })
-                    }) && shared_grants.is_none_or(|grants| grants.contains(owner))
-                        && shared.iter().any(|provider| {
-                            provider.provider == *owner
-                                && provider.records.iter().any(|record| {
-                                    record.kind.id == kind.id && record.kind.value == kind.value
-                                })
-                        })
-                }
-            }
-            _ => false,
-        }
-    }
-}
-fn health_record_allowed(
-    manifest: &Manifest,
-    kind: HealthRecordKind,
-    day: &str,
-    today: &str,
-    granted: &[Permission],
-) -> bool {
-    granted.contains(&Permission::ReadHealthRecords)
-        && manifest
-            .permissions
-            .contains(&Permission::ReadHealthRecords)
-        && manifest.inputs.health_records.as_ref().is_some_and(|spec| {
-            spec.kinds.contains(&kind)
-                && in_range(day, recent_range(today, &Scope::Today, spec.days))
-        })
-}
-fn in_range(value: &str, range: Option<(Date, Date)>) -> bool {
-    range.is_some_and(|(from, to)| day(value).is_some_and(|date| date >= from && date <= to))
 }

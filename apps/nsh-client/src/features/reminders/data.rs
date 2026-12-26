@@ -25,7 +25,6 @@ use navi_finance::{
 };
 use navi_health::{
     meal::{Day, Meal},
-    wearable::WearableDay,
     weight::records::{Weight, trend_weight},
 };
 use std::{cell::RefCell, collections::HashMap, collections::HashSet, sync::Arc};
@@ -46,8 +45,6 @@ pub(super) struct GoalCheck {
 pub(crate) struct Data {
     pub now: DateTime,
     entries: Arc<Vec<Transaction>>,
-    /// Entry positions in time order, so windows need no full scan.
-    order: Vec<usize>,
     checks: Arc<Vec<BalanceCheck>>,
     accounts: Arc<Vec<Account>>,
     book: Arc<Book>,
@@ -56,7 +53,7 @@ pub(crate) struct Data {
     meals: Arc<Vec<Meal>>,
     meal_logged: Vec<DateTime>,
     weights: Arc<Vec<Weight>>,
-    wearables: Vec<(Day, WearableDay)>,
+    wearables: wearable::Days,
     notes: Vec<Date>,
     delivered: HashSet<String>,
     balances: RefCell<HashMap<(Account, Date), Reading>>,
@@ -73,8 +70,6 @@ impl Data {
     pub fn capture() -> Self {
         dining::observe_changes();
         let entries = ledger::transactions_snapshot();
-        let mut order: Vec<_> = (0..entries.len()).collect();
-        order.sort_by_key(|i| entries[*i].at);
         let meals = meals::snapshot();
         let delivered = db::with(|c| {
             c.prepare("SELECT transaction_id FROM dining_bills WHERE delivery=1")?
@@ -86,7 +81,6 @@ impl Data {
         let epoch = Day(Date::constant(1970, 1, 1));
         Self {
             now: clock::zoned(clock::now_ms()).datetime(),
-            order,
             entries,
             checks: ledger::checks_snapshot(),
             accounts: ledger::accounts_snapshot(),
@@ -99,7 +93,7 @@ impl Data {
                 .collect(),
             meals,
             weights: weights::snapshot(),
-            wearables: wearable::all(),
+            wearables: wearable::snapshot(),
             notes: notes::between(epoch, clock::today())
                 .into_iter()
                 .map(|(d, _)| d.0)
@@ -114,11 +108,11 @@ impl Data {
     /// The first day any record exists; a back-test never claims earlier ones.
     pub fn since(&self) -> Option<Date> {
         [
-            self.order.first().map(|i| self.entries[*i].at.date()),
+            self.entries.first().map(|t| t.at.date()),
             self.meals.iter().map(|m| m.day.0).min(),
             self.weights.iter().map(|w| w.day.0).min(),
             self.book.quotes.iter().map(|q| q.day).min(),
-            self.wearables.first().map(|(d, _)| d.0),
+            self.wearables.first_key_value().map(|(d, _)| d.0),
         ]
         .into_iter()
         .flatten()
@@ -126,13 +120,9 @@ impl Data {
     }
 
     fn window(&self, from: Date, at: DateTime) -> impl Iterator<Item = &Transaction> {
-        let first = self
-            .order
-            .partition_point(|i| self.entries[*i].at.date() < from);
-        let last = self.order.partition_point(|i| self.entries[*i].at <= at);
-        self.order[first..last.max(first)]
-            .iter()
-            .map(|i| &self.entries[*i])
+        let first = self.entries.partition_point(|row| row.at.date() < from);
+        let last = self.entries.partition_point(|row| row.at <= at);
+        self.entries[first..last.max(first)].iter()
     }
 
     fn flow(&self, flow: &Flow, spending: bool, at: DateTime) -> Reading {
@@ -193,10 +183,7 @@ impl Data {
 
     fn balance(&self, account: &Account, day: Date) -> Reading {
         // Future checks reuse the last recorded day instead of replaying the ledger.
-        let last = self
-            .order
-            .last()
-            .map_or(day, |i| self.entries[*i].at.date());
+        let last = self.entries.last().map_or(day, |t| t.at.date());
         let last = self
             .checks
             .iter()
@@ -443,8 +430,7 @@ impl Data {
                 let from = period.start(day);
                 let rows: Vec<f64> = self
                     .wearables
-                    .iter()
-                    .filter(|(d, _)| d.0 >= from && d.0 <= day)
+                    .range(Day(from)..=Day(day))
                     .filter_map(|(_, w)| match field {
                         Field::Steps => w.steps.map(f64::from),
                         Field::SleepHours => w.sleep_seconds.map(|s| f64::from(s) / 3600.),
@@ -469,10 +455,10 @@ impl Data {
                         .map(|w| w.day.0)
                         .max(),
                     Kind::Transaction => self
-                        .order
-                        .partition_point(|i| self.entries[*i].at <= at)
+                        .entries
+                        .partition_point(|row| row.at <= at)
                         .checked_sub(1)
-                        .map(|i| self.entries[self.order[i]].at.date()),
+                        .map(|i| self.entries[i].at.date()),
                     Kind::Note => self.notes.iter().copied().filter(|d| *d <= day).max(),
                 };
                 let last = last.ok_or_else(|| {
@@ -603,7 +589,6 @@ impl Data {
         Self {
             now,
             entries: Arc::default(),
-            order: Vec::new(),
             checks: Arc::default(),
             accounts: Arc::default(),
             book: Arc::default(),
@@ -612,7 +597,7 @@ impl Data {
             meals: Arc::default(),
             meal_logged: Vec::new(),
             weights: Arc::default(),
-            wearables: Vec::new(),
+            wearables: Arc::default(),
             notes: Vec::new(),
             delivered: HashSet::new(),
             balances: RefCell::default(),
@@ -620,7 +605,11 @@ impl Data {
             goals: RefCell::default(),
         }
     }
-    pub(super) fn ledger(mut self, entries: Vec<Transaction>, checks: Vec<BalanceCheck>) -> Self {
+    pub(super) fn ledger(
+        mut self,
+        mut entries: Vec<Transaction>,
+        checks: Vec<BalanceCheck>,
+    ) -> Self {
         self.accounts = Arc::new(
             entries
                 .iter()
@@ -628,8 +617,7 @@ impl Data {
                 .chain(checks.iter().map(|c| c.account.clone()))
                 .collect(),
         );
-        self.order = (0..entries.len()).collect();
-        self.order.sort_by_key(|i| entries[*i].at);
+        entries.sort_by(|a, b| a.at.cmp(&b.at).then(a.id.cmp(&b.id)));
         self.entries = Arc::new(entries);
         self.checks = Arc::new(checks);
         self

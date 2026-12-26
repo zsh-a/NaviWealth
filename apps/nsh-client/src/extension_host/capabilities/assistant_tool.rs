@@ -11,7 +11,7 @@ use serde_json::{Map, Value, json};
 use crate::{
     extension_host::{
         audit, bridge::native_pages, get, inputs as ext_inputs, installed, queries::query_runtime,
-        registry::pairs, revision, storage,
+        registry::pairs, revision,
     },
     features::extensions::{
         extension_model::ModelTaskReceipt, extension_proposal::ExtensionReceipt,
@@ -58,11 +58,10 @@ impl Identity {
             return Err("extension_tool_unavailable".into());
         }
         let ext = get(&self.id).ok_or("extension_tool_unavailable")?;
-        let mut inputs = ext_inputs::build(ext.manifest(), &self.grants, self.scope.clone());
-        inputs.shared =
+        let shared =
             pairs::snapshot(ext.manifest(), &self.scope).ok_or("extension_tool_unavailable")?;
-        inputs.storage = storage(&self.id).map_err(|_| "extension_tool_storage")?;
-        Ok(inputs)
+        ext_inputs::with_shared(ext.manifest(), &self.grants, self.scope.clone(), shared)
+            .map_err(|_| "extension_tool_storage".into())
     }
 }
 

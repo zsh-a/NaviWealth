@@ -4,7 +4,7 @@
 use std::{cell::RefCell, collections::HashMap};
 
 use navi_extensions::{
-    HookInput, HookOutput, HookSuggestion, MAX_STORAGE, Permission, StoredHookBatch, Txn,
+    HookInput, HookOutput, HookSuggestion, MAX_STORAGE, Permission, Scope, StoredHookBatch, Txn,
 };
 use navi_finance::{import::store::Receipt, journal::Transaction, repository};
 use nsh_core::prelude::*;
@@ -23,16 +23,10 @@ use crate::{
     },
     i18n::catalog::copy,
 };
-use navi_health::meal::Day;
 
 const MAX_COMMITTED: usize = 2000;
 const MAX_BASELINE: usize = 8192;
 
-fn in_range(row: &Txn, today: Day, days: u16) -> bool {
-    row.day
-        .parse::<Day>()
-        .is_ok_and(|day| day >= today.plus_days(-i32::from(days)) && day <= today)
-}
 fn applicable(storage: &Map<String, Value>, suggestion: &HookSuggestion) -> bool {
     suggestion
         .patch
@@ -92,17 +86,18 @@ pub fn after_commit(receipt: &Receipt, baseline: &[Transaction]) {
             if !untracked(|| enabled(&id, &version)) {
                 return None;
             }
-            let days = manifest.inputs.transactions_days?;
+            let range = Scope::Today.read_window(today.0, manifest.inputs.transactions_days?)?;
+            let in_range = |row: &&Txn| {
+                row.day
+                    .parse::<jiff::civil::Date>()
+                    .is_ok_and(|day| range.contains(&day))
+            };
             let rows = committed
                 .iter()
-                .filter(|row| in_range(row, today, days))
+                .filter(in_range)
                 .cloned()
                 .collect::<Vec<_>>();
-            let transactions = earlier
-                .iter()
-                .filter(|row| in_range(row, today, days))
-                .cloned()
-                .collect::<Vec<_>>();
+            let transactions = earlier.iter().filter(in_range).cloned().collect::<Vec<_>>();
             if rows.is_empty() {
                 return None;
             }
@@ -240,7 +235,7 @@ pub struct HookCard {
 
 pub fn hook_suggestions() -> Vec<HookCard> {
     global::<Activity>().get();
-    let journal = crate::features::finance::ledger::transactions();
+    let journal = crate::features::finance::ledger::transactions_snapshot();
     let Ok(batches) = with_db(|c| {
         let mut q =
             c.prepare("SELECT ext,receipt,body FROM ext_import_hook_batches ORDER BY rowid DESC")?;

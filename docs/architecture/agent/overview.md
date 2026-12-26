@@ -43,7 +43,7 @@ Opening the model picker queries the [provider catalog](../../../crates/navi-ass
 
 Testing a model sends one fixed text request using the conversation provider and a single inert tool declaration. The client validates the tool name and arguments without executing it. Only an exact match between the requested and reported model IDs passes. A different or unavailable ID gives a warning; the owner can still save a known alias. No personal data, history, photos or retries are involved.
 
-A Review reading uses one request without retries, history, images or tool execution. It requests up to 8,000 output tokens to leave room for models that count reasoning against the same budget as the structured result. Truncated replies are never saved. The owner initiates the reading and approves its destination. Only computed period facts leave the phone. The [validator](../../../apps/nsh-client/src/features/review/reading.rs) rejects digits and unknown facts. The host inserts and links every displayed figure.
+A Review reading uses [one text request](../../../apps/nsh-client/src/features/models/calls/mod.rs) without retries, history, images or tool execution. It requests up to 8,000 output tokens to leave room for models that count reasoning against the same budget as the structured result. Truncated replies are never saved. The owner initiates the reading and approves its destination. Only computed period facts leave the phone. The [validator](../../../apps/nsh-client/src/features/review/reading/response.rs) rejects digits and unknown facts. The host inserts and links every displayed figure.
 
 [Diagnostics](../android/diagnostics.md) retain fixed outcomes, elapsed times and random trace IDs, never provider bodies, thinking text, prompts, images or keys.
 

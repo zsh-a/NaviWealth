@@ -32,7 +32,7 @@ function scopeId(scope: NaviExtension.Scope): string {
 function Overview(
   props: AssetPageProps & {
     canHistory: boolean;
-    canComplete: boolean;
+    canReadFullHistory: boolean;
     preference: ReturnType<typeof usePreference>;
   },
 ) {
@@ -98,7 +98,7 @@ function Overview(
     () => props.scope,
     () => {
       const day = portfolio.display()?.day;
-      return day && props.canComplete
+      return day && props.canReadFullHistory
         ? {
             type: "asset-history-breakdown",
             period: "day",
@@ -132,7 +132,7 @@ function Overview(
     const data = portfolio.display();
     const from = heroTrend()?.from;
     if (!data || emptyPortfolio(data)) {
-      return data?.watchlist?.length ? [addTools("all"), assetTools(data)] : [assetTools(data)];
+      return data?.watchlist.length ? [addTools("all"), assetTools(data)] : [assetTools(data)];
     }
     return [
       {
@@ -156,7 +156,7 @@ function Overview(
           disabled: changing() || props.preference.data() === undefined,
           run: () => void cycleConvention(),
         },
-        from && from < data.day && props.canComplete && !hidden()
+        from && from < data.day && props.canReadFullHistory && !hidden()
           ? {
               label: tr("解读变动"),
               id: "ask-asset-change",
@@ -194,7 +194,7 @@ function Overview(
             holdings={holdings}
             debts={debts}
             canHistory={props.canHistory}
-            canComplete={props.canComplete}
+            canReadFullHistory={props.canReadFullHistory}
             scope={props.scope}
             active={active()}
           />
@@ -216,8 +216,7 @@ function Account(props: AssetPageProps) {
   ): NaviExtension.Query => ({
     type: "account-detail",
     id: id(),
-    // Earlier hosts know only the default month and reject the field.
-    ...(period() === "month" ? {} : { period: period() }),
+    period: period(),
     transactions: kind === "transactions" ? page : first,
     checks: kind === "checks" ? page : first,
   });
@@ -305,7 +304,7 @@ function Content(input: {
         scope={props.scope}
         active={props.active}
         canHistory={props.granted.includes("read-portfolio-history")}
-        canComplete={props.granted.includes("read-asset-history")}
+        canReadFullHistory={props.granted.includes("read-asset-history")}
       />
     );
   }

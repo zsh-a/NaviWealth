@@ -1,6 +1,10 @@
 """Loopback-only model fixture for the native Personal Agent task visual."""
 
 import json
+import os
+import subprocess
+import sys
+from threading import Thread
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 
@@ -56,4 +60,11 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    HTTPServer(("127.0.0.1", 18799), Handler).serve_forever()
+    with HTTPServer(("127.0.0.1", 0), Handler) as server:
+        Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            env = dict(os.environ, NW_PREVIEW="account",
+                       NW_PREVIEW_BASE_URL=f"http://127.0.0.1:{server.server_port}/v1")
+            sys.exit(subprocess.call(sys.argv[1:], env=env))
+        finally:
+            server.shutdown()

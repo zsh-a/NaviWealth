@@ -46,9 +46,10 @@ pub use asset_history::{
     asset_history_params,
 };
 pub use ble::{BleProfile, BleSpec, MAX_BLE_PAYLOAD_BYTES, valid_ble_uuid};
-pub use effects::{AssetTool, Command, HoldingOrder, Query, QueryKind, WatchTarget};
-#[cfg(test)]
-pub(crate) use effects::{Effect, Interaction};
+pub use effects::{
+    AssetTool, Command, HealthResult, HoldingOrder, Query, QueryKind, SpendingCategory,
+    SpendingResult, WatchTarget,
+};
 pub use file_task::{FileTask, MAX_FILE_TASKS, MAX_TEXT_FILE_BYTES, TextFile};
 pub use foreground::{
     ClosedPeriod, ConfirmedRecordKind, ForegroundEvent, ForegroundEventKind,
@@ -76,8 +77,8 @@ pub use integration::{
     MAX_INTEGRATION_OBSERVATIONS, MAX_INTEGRATION_RESPONSE_BYTES, MAX_INTEGRATION_STATE_BYTES,
 };
 pub use io::{
-    EventInput, Fact, FactUnit, HoldingInput, Inputs, MAX_STORAGE, Scope, SharedInput, SharedKind,
-    Suggestion, Txn,
+    EventInput, Fact, FactUnit, HoldingInput, Inputs, MAX_SAFE_INTEGER, MAX_STORAGE, Scope,
+    SharedInput, SharedKind, Suggestion, Txn,
 };
 pub use manifest::{
     API_VERSION, Dependency, DisplayMetadata, DraftKind, EntryPointKind, ExtensionIcon, InputSpec,

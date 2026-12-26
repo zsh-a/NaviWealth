@@ -5,7 +5,7 @@ use crate::{
     features::{
         finance::ledger as finance,
         health::{meals, wearable},
-        review::{review_context, review_reading, today_projection as today},
+        review::{reading, today_projection as today},
         settings::preferences as settings,
     },
     infrastructure::clock,
@@ -100,10 +100,10 @@ impl TodaySnapshot {
         )
         .await?;
         if !self.summary.first_use && self.summary.account_ready {
-            let key = review_context::review_key(self.day);
+            let key = reading::context::review_key(self.day);
             self.summary.review_ready = matches!(
-                review_reading::projected_status(key, self.summary.account_ready).await?,
-                review_reading::Status::Idle
+                reading::projected_status(key, self.summary.account_ready).await?,
+                reading::Status::Idle
             );
         }
         Ok(())
@@ -391,14 +391,25 @@ mod tests {
 
         // A kept native reading for the completed locale week suppresses
         // the invitation without populating the reactive reading cache.
-        let key = crate::features::review::review_context::review_key(day);
+        let key = reading::context::review_key(day);
         db::with(|connection|{
-            connection.execute("CREATE TABLE IF NOT EXISTS review_readings (period TEXT PRIMARY KEY,body TEXT NOT NULL,facts TEXT NOT NULL,by TEXT NOT NULL,created_at_ms INTEGER NOT NULL)",[]).unwrap();
             connection.execute("INSERT INTO review_readings(period,body,facts,by,created_at_ms) VALUES(?1,?2,?3,?4,?5)",
                 rusqlite::params![key,r#"{"text":[{"Text":"Kept observation"}],"highlights":[],"questions":[]}"#,"[]","fixture",1]).unwrap();
         }).unwrap();
         assert!(!checked().review_ready);
-        assert!(review_reading::cache_is_empty());
+        assert!(reading::cache_is_empty());
+        // A successful restore can replace the entire ledger while this
+        // period has already been opened in Review.
+        assert!(matches!(
+            reading::status(&key),
+            reading::Status::Done { .. }
+        ));
+        db::with(|c| c.execute("DELETE FROM review_readings", []))
+            .unwrap()
+            .unwrap();
+        reading::clear_after_restore();
+        assert_eq!(reading::status(&key), reading::Status::Idle);
+        assert!(checked().review_ready);
         let status = signal("Checking root context");
         tasks::spawn_app(async move {
             assert_eq!(snapshot().day, clock::today().to_string());

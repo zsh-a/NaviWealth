@@ -15,6 +15,26 @@ STORE_KEY = "6kpsY+KcUgq+9VB7Ey7F+ZVHdq6+vnuSQh7qaRRG0iw="
 NATIVE_FLOWS = ("tests/ui/extension-defaults-native.test.ts", "tests/ui/extension-store-native.test.ts")
 
 
+# Each desktop script opens its own app, with its own data and initial route.
+UI_PREVIEWS = {
+    "afu-wl-scale-native": ("NW_PREVIEW=afu-wl-scale",),
+    "asset-history-native": ("NW_PREVIEW=finance,assets,holdings,history,snapshots", "NW_PREVIEW_ROUTE=asset-history"),
+    "assistant-card-native": ("NW_PREVIEW=finance,account", "NW_PREVIEW_ROUTE=assistant-missing"),
+    "assistant-extension-native": ("NW_PREVIEW_ROUTE=assistant-extension",),
+    "body-detail-native": ("NW_PREVIEW=weights",),
+    "date-picker-native": ("NW_PREVIEW=meals,weights,finance", "NW_PREVIEW_ROUTE=records-jump"),
+    "design-system-native": ("NW_PREVIEW=account,meals,finance,assets,holdings,goal,weights,event-review",),
+    "event-review-native": ("NW_PREVIEW=account,event-review", "NW_PREVIEW_BASE_URL=http://127.0.0.1:18799/v1"),
+    "events-native": ("NW_PREVIEW=events",),
+    "extension-import-native": ("NW_PREVIEW=ccb-statement", "NW_PREVIEW_ROUTE=statement-import"),
+    "finance-native": ("NW_PREVIEW=finance,assets,holdings,meals",),
+    "garmin-health-native": ("NW_PREVIEW=garmin-health",),
+    "scale-mixed": ("NW_PREVIEW=afu-wl-scale",),
+    "statement-native": ("NW_PREVIEW=statement-review", "NW_PREVIEW_ROUTE=statement-import"),
+    "subscription-hook-native": ("NW_PREVIEW=subscription-hook", "NW_PREVIEW_ROUTE=statement-import"),
+}
+
+
 class Checks:
     def __init__(self, dry_run):
         self.dry_run = dry_run
@@ -37,37 +57,17 @@ class Checks:
         self.run("cargo", "test", "--locked", *([test_filter] if test_filter else []), cwd=workspace)
 
     def ui(self, path):
-        if path == "tests/ui/assistant-card-native.test.ts":
-            self.app("env", "NW_PREVIEW=finance,account", "NW_PREVIEW_ROUTE=assistant-missing",
-                     "nsh", "test", "--target", "linux", path)
-        elif path == "tests/ui/date-picker-native.test.ts":
-            self.app("env", "NW_PREVIEW=meals,weights,finance", "NW_PREVIEW_ROUTE=records-jump",
-                     "nsh", "test", "--target", "linux", path)
-        elif path == "tests/ui/asset-history-native.test.ts":
-            self.app("env", "NW_PREVIEW=finance,assets,holdings,history,snapshots", "NW_PREVIEW_ROUTE=asset-history",
-                     "nsh", "test", "--target", "linux", path)
-        elif path == "tests/ui/design-system-native.test.ts":
-            self.app("env", "NW_PREVIEW=account,meals,finance,assets,holdings,goal,weights,event-review",
-                     "nsh", "test", "--target", "linux", path)
-        elif path == "tests/ui/events-native.test.ts":
-            self.app("env", "NW_PREVIEW=events", "nsh", "test", "--target", "linux", path)
-        elif path == "tests/ui/extension-import-native.test.ts":
-            self.app("env", "NW_PREVIEW=ccb-statement", "NW_PREVIEW_ROUTE=statement-import",
-                     "nsh", "test", "--target", "linux", path)
-        elif path == "tests/ui/subscription-hook-native.test.ts":
-            self.app("env", "NW_PREVIEW=subscription-hook", "NW_PREVIEW_ROUTE=statement-import",
-                     "nsh", "test", "--target", "linux", path)
-        elif path == "tests/ui/garmin-health-native.test.ts":
-            self.app("env", "NW_PREVIEW=garmin-health", "nsh", "test", "--target", "linux", path)
-        elif path == "tests/ui/finance-native.test.ts":
-            self.app("env", "NW_PREVIEW=finance,assets,holdings,meals",
-                     "nsh", "test", "--target", "linux", path)
-        elif path == "tests/ui/scale-mixed.test.ts":
-            self.app("env", "NW_PREVIEW=afu-wl-scale", "nsh", "test", path)
-        elif path.endswith("-mixed.test.ts") or path in NATIVE_FLOWS:
-            self.app("nsh", "test", path)
+        name = Path(path).name.removesuffix(".test.ts")
+        preview = UI_PREVIEWS.get(name)
+        target = () if name.endswith("-mixed") or path in NATIVE_FLOWS else ("--target", "linux")
+        command = ("nsh", "test", *target, path)
+        if name == "assistant-tasks-native":
+            # The Agent, unlike a single Review call, uses its own HTTP transport.
+            self.app("python3", "tests/fixtures/assistant-sse.py", *command)
+        elif preview:
+            self.app("env", *preview, *command)
         else:
-            self.app("nsh", "test", "--target", "linux", path)
+            self.app(*command)
 
     def mixed(self):
         # A mixed file needs its own runner and, for the scale, its own preview.

@@ -1,5 +1,5 @@
 use super::*;
-use crate::{Command, Effect, Inputs, Interaction, Permission, Query, QueryKind, Slot};
+use crate::{Command, Inputs, Permission, Query};
 use serde_json::{Value, json};
 
 pub(crate) fn manifest() -> Manifest {
@@ -124,42 +124,6 @@ fn full_review_projection_fits_only_its_dedicated_result_bound() {
         "{bytes}"
     );
     summary.check(&manifest, "2026-12-31").unwrap();
-    let event = Interaction::QueryResult {
-        id: "review".into(),
-        query: QueryKind::ReviewSummary,
-        value: value.clone(),
-    };
-    let inputs = Inputs {
-        today: "2026-12-31".into(),
-        scope: Scope::Page,
-        ..Default::default()
-    };
-    event
-        .check(
-            &manifest,
-            &[Permission::ReadReview],
-            &inputs,
-            Slot::ExtensionPage,
-        )
-        .unwrap();
-    let mut finance_manifest = manifest;
-    finance_manifest.permissions.push(Permission::ReadFinance);
-    finance_manifest.inputs.transactions_days = Some(10);
-    let other = Interaction::QueryResult {
-        id: "spend".into(),
-        query: QueryKind::Spending,
-        value,
-    };
-    assert!(
-        other
-            .check(
-                &finance_manifest,
-                &[Permission::ReadFinance],
-                &inputs,
-                Slot::ExtensionPage
-            )
-            .is_err()
-    );
 }
 
 fn reading_manifest() -> Manifest {
@@ -311,28 +275,10 @@ fn reading_largest_fact_page_stays_under_ordinary_query_cap() {
     assert!(detail.check(&manifest, "2026-12-05").is_ok());
     let value = serde_json::to_value(detail).unwrap();
     assert!(serde_json::to_vec(&value).unwrap().len() <= 64 * 1024);
-    let event = Interaction::QueryResult {
-        id: "read".into(),
-        query: QueryKind::ReviewReading,
-        value,
-    };
-    let inputs = Inputs {
-        today: "2026-12-05".into(),
-        scope: Scope::Page,
-        ..Default::default()
-    };
-    event
-        .check(
-            &manifest,
-            &[Permission::ReadReview],
-            &inputs,
-            Slot::ExtensionPage,
-        )
-        .unwrap();
 }
 
 #[test]
-fn reading_and_notes_require_owner_actions_exact_grants_and_period() {
+fn reading_and_note_commands_require_exact_grants_and_period() {
     let ordinary = manifest();
     let manifest = reading_manifest();
     let grants = [Permission::ReadReview];
@@ -344,27 +290,16 @@ fn reading_and_notes_require_owner_actions_exact_grants_and_period() {
         },
         ..Default::default()
     };
-    let query = Effect::Query {
-        id: "read".into(),
-        query: Query::ReviewReading {
-            selection,
-            page: PageRequest {
-                offset: 0,
-                limit: 16,
-            },
+    let query = Query::ReviewReading {
+        selection,
+        page: PageRequest {
+            offset: 0,
+            limit: 16,
         },
     };
-    assert!(
-        query
-            .check_context(&manifest, &grants, &inputs, None)
-            .is_ok()
-    );
-    assert!(
-        query
-            .check_context(&ordinary, &grants, &inputs, None)
-            .is_err()
-    );
-    assert!(query.check_context(&manifest, &[], &inputs, None).is_err());
+    assert!(query.check_context(&manifest, &grants, &inputs).is_ok());
+    assert!(query.check_context(&ordinary, &grants, &inputs).is_err());
+    assert!(query.check_context(&manifest, &[], &inputs).is_err());
     let mut missing_health = manifest.clone();
     missing_health
         .inputs
@@ -374,13 +309,7 @@ fn reading_and_notes_require_owner_actions_exact_grants_and_period() {
         .sections
         .retain(|section| *section != ReviewSection::Health);
     assert!(missing_health.check().is_err());
-    let action = Interaction::Action {
-        id: "open".into(),
-        payload: None,
-    };
-    let reading = |selection, target| Effect::Command {
-        command: Command::ReviewReading { selection, target },
-    };
+    let reading = |selection, target| Command::ReviewReading { selection, target };
     for period in [ReviewPeriod::Week, ReviewPeriod::Month] {
         let active = ReviewSelection {
             period,
@@ -388,7 +317,7 @@ fn reading_and_notes_require_owner_actions_exact_grants_and_period() {
         };
         assert!(
             reading(active, ReviewReadingTarget::Generate)
-                .check_context(&manifest, &grants, &inputs, Some(&action))
+                .check_context(&manifest, &grants, &inputs)
                 .is_err()
         );
         assert!(
@@ -398,7 +327,7 @@ fn reading_and_notes_require_owner_actions_exact_grants_and_period() {
                     question: "What changed?".into()
                 }
             )
-            .check_context(&manifest, &grants, &inputs, Some(&action))
+            .check_context(&manifest, &grants, &inputs)
             .is_ok()
         );
     }
@@ -426,45 +355,24 @@ fn reading_and_notes_require_owner_actions_exact_grants_and_period() {
         },
         ReviewReadingTarget::ModelSettings,
     ] {
-        let effect = command(target);
-        assert!(
-            effect
-                .check_context(&manifest, &grants, &inputs, Some(&action))
-                .is_ok()
-        );
-        assert!(
-            effect
-                .check_context(&ordinary, &grants, &inputs, Some(&action))
-                .is_err()
-        );
-        assert!(
-            effect
-                .check_context(&manifest, &grants, &inputs, None)
-                .is_err()
-        );
-        assert!(
-            effect
-                .check_context(&manifest, &[], &inputs, Some(&action))
-                .is_err()
-        );
+        let command = command(target);
+        assert!(command.check_context(&manifest, &grants, &inputs).is_ok());
+        assert!(command.check_context(&ordinary, &grants, &inputs).is_err());
+        assert!(command.check_context(&manifest, &[], &inputs).is_err());
         let wrong = Inputs {
             scope: Scope::Tab {
                 tab: PageTab::Assets,
             },
             ..inputs.clone()
         };
-        assert!(
-            effect
-                .check_context(&manifest, &grants, &wrong, Some(&action))
-                .is_err()
-        );
+        assert!(command.check_context(&manifest, &grants, &wrong).is_err());
     }
     for question in ["", " ask", "ask ", "x\0y", &"界".repeat(401)] {
         assert!(
             command(ReviewReadingTarget::Ask {
                 question: question.into()
             })
-            .check_context(&manifest, &grants, &inputs, Some(&action))
+            .check_context(&manifest, &grants, &inputs)
             .is_err()
         );
     }
@@ -481,21 +389,15 @@ fn reading_and_notes_require_owner_actions_exact_grants_and_period() {
         let question = format!("{prefix} hello");
         assert_eq!(review_note_text(&question), Some("hello"));
         let note = command(ReviewReadingTarget::Ask { question });
-        assert!(
-            note.check_context(&manifest, &grants, &inputs, Some(&action))
-                .is_ok()
-        );
-        assert!(
-            note.check_context(&no_notes, &grants, &inputs, Some(&action))
-                .is_err()
-        );
+        assert!(note.check_context(&manifest, &grants, &inputs).is_ok());
+        assert!(note.check_context(&no_notes, &grants, &inputs).is_err());
         assert!(review_note_text(prefix).is_none());
         let ordinary_question = command(ReviewReadingTarget::Ask {
             question: prefix.into(),
         });
         assert!(
             ordinary_question
-                .check_context(&no_notes, &grants, &inputs, Some(&action))
+                .check_context(&no_notes, &grants, &inputs)
                 .is_ok()
         );
     }
@@ -504,33 +406,26 @@ fn reading_and_notes_require_owner_actions_exact_grants_and_period() {
         command(ReviewReadingTarget::Ask {
             question: "界".repeat(400)
         })
-        .check_context(&manifest, &grants, &inputs, Some(&action))
+        .check_context(&manifest, &grants, &inputs)
         .is_ok()
     );
-    let note = |day: &str| Effect::Command {
-        command: Command::OpenReviewNote {
-            selection,
-            day: day.into(),
-        },
+    let note = |day: &str| Command::OpenReviewNote {
+        selection,
+        day: day.into(),
     };
     assert!(
         note("2026-12-05")
-            .check_context(&ordinary, &grants, &inputs, Some(&action))
+            .check_context(&ordinary, &grants, &inputs)
             .is_ok()
     );
     assert!(
         note("2026-12-05")
-            .check_context(&no_notes, &grants, &inputs, Some(&action))
+            .check_context(&no_notes, &grants, &inputs)
             .is_err()
     );
     assert!(
         note("2026-12-06")
-            .check_context(&manifest, &grants, &inputs, Some(&action))
-            .is_err()
-    );
-    assert!(
-        note("2026-12-05")
-            .check_context(&manifest, &grants, &inputs, None)
+            .check_context(&manifest, &grants, &inputs)
             .is_err()
     );
 }
@@ -806,32 +701,17 @@ fn event_queries_and_open_commands_need_exact_period_scope_and_grants() {
         ..Default::default()
     };
     let check = |detail: ReviewEventQuery| {
-        let effect = Effect::Query {
-            id: "detail".into(),
-            query: Query::ReviewEventDetail { selection, detail },
-        };
-        assert!(
-            effect
-                .check_context(&manifest, &grants, &inputs, None)
-                .is_ok()
-        );
-        assert!(
-            effect
-                .check_context(&ordinary, &grants, &inputs, None)
-                .is_err()
-        );
-        assert!(effect.check_context(&manifest, &[], &inputs, None).is_err());
+        let query = Query::ReviewEventDetail { selection, detail };
+        assert!(query.check_context(&manifest, &grants, &inputs).is_ok());
+        assert!(query.check_context(&ordinary, &grants, &inputs).is_err());
+        assert!(query.check_context(&manifest, &[], &inputs).is_err());
         let wrong = Inputs {
             scope: Scope::Tab {
                 tab: PageTab::Assets,
             },
             ..inputs.clone()
         };
-        assert!(
-            effect
-                .check_context(&manifest, &grants, &wrong, None)
-                .is_err()
-        );
+        assert!(query.check_context(&manifest, &grants, &wrong).is_err());
     };
     let page = PageRequest {
         offset: 0,
@@ -846,65 +726,31 @@ fn event_queries_and_open_commands_need_exact_period_scope_and_grants() {
     check(ReviewEventQuery::SleepAssociation {
         event: event_reference(),
     });
-    let invalid = Effect::Query {
-        id: "detail".into(),
-        query: Query::ReviewEventDetail {
-            selection,
-            detail: ReviewEventQuery::Records {
-                event: event_reference(),
-                day: Some("2026-12-06".into()),
-                page,
-            },
-        },
-    };
-    assert!(
-        invalid
-            .check_context(&manifest, &grants, &inputs, None)
-            .is_err()
-    );
-    let command = Effect::Command {
-        command: Command::OpenReviewEvent {
-            selection,
+    let invalid = Query::ReviewEventDetail {
+        selection,
+        detail: ReviewEventQuery::Records {
             event: event_reference(),
-            id: "a".repeat(32),
-            day: "2026-12-05".into(),
+            day: Some("2026-12-06".into()),
+            page,
         },
     };
-    let action = Interaction::Action {
-        id: "open".into(),
-        payload: None,
+    assert!(invalid.check_context(&manifest, &grants, &inputs).is_err());
+    let command = Command::OpenReviewEvent {
+        selection,
+        event: event_reference(),
+        id: "a".repeat(32),
+        day: "2026-12-05".into(),
     };
-    assert!(
-        command
-            .check_context(&manifest, &grants, &inputs, Some(&action))
-            .is_ok()
-    );
-    assert!(
-        command
-            .check_context(&ordinary, &grants, &inputs, Some(&action))
-            .is_err()
-    );
-    assert!(
-        command
-            .check_context(&manifest, &[], &inputs, Some(&action))
-            .is_err()
-    );
-    assert!(
-        command
-            .check_context(&manifest, &grants, &inputs, None)
-            .is_err()
-    );
+    assert!(command.check_context(&manifest, &grants, &inputs).is_ok());
+    assert!(command.check_context(&ordinary, &grants, &inputs).is_err());
+    assert!(command.check_context(&manifest, &[], &inputs).is_err());
     let wrong = Inputs {
         scope: Scope::Tab {
             tab: PageTab::Assets,
         },
         ..inputs
     };
-    assert!(
-        command
-            .check_context(&manifest, &grants, &wrong, Some(&action))
-            .is_err()
-    );
+    assert!(command.check_context(&manifest, &grants, &wrong).is_err());
 }
 
 fn body_manifest() -> Manifest {
@@ -1079,24 +925,6 @@ fn body_detail_maximum_fat_labels_stay_under_normal_query_bound() {
     assert!(detail.check(&manifest, "2026-12-05").is_ok());
     let value = serde_json::to_value(&detail).unwrap();
     assert!(serde_json::to_vec(&value).unwrap().len() < 64 * 1024);
-    let event = Interaction::QueryResult {
-        id: "body".into(),
-        query: QueryKind::ReviewBodyDetail,
-        value,
-    };
-    let inputs = Inputs {
-        today: "2026-12-05".into(),
-        scope: Scope::Page,
-        ..Default::default()
-    };
-    event
-        .check(
-            &manifest,
-            &[Permission::ReadReview],
-            &inputs,
-            Slot::ExtensionPage,
-        )
-        .unwrap();
 }
 
 #[test]
@@ -1112,36 +940,25 @@ fn body_queries_and_actions_require_health_opt_in_and_bounded_range() {
         },
         ..Default::default()
     };
-    let query = |days| Effect::Query {
-        id: "body".into(),
-        query: Query::ReviewBodyDetail { selection, days },
-    };
+    let query = |days| Query::ReviewBodyDetail { selection, days };
     for days in [30, 90] {
         assert!(
             query(days)
-                .check_context(&manifest, &grants, &inputs, None)
+                .check_context(&manifest, &grants, &inputs)
                 .is_ok()
         );
     }
     assert!(
         query(31)
-            .check_context(&manifest, &grants, &inputs, None)
+            .check_context(&manifest, &grants, &inputs)
             .is_err()
     );
     assert!(
         query(30)
-            .check_context(&ordinary, &grants, &inputs, None)
+            .check_context(&ordinary, &grants, &inputs)
             .is_err()
     );
-    assert!(
-        query(30)
-            .check_context(&manifest, &[], &inputs, None)
-            .is_err()
-    );
-    let action = Interaction::Action {
-        id: "open".into(),
-        payload: None,
-    };
+    assert!(query(30).check_context(&manifest, &[], &inputs).is_err());
     for target in [
         ReviewBodyTarget::CalorieGoal,
         ReviewBodyTarget::BodyProfile,
@@ -1149,53 +966,24 @@ fn body_queries_and_actions_require_health_opt_in_and_bounded_range() {
             day: "2026-09-07".into(),
         },
     ] {
-        let effect = Effect::Command {
-            command: Command::OpenReviewBody { selection, target },
-        };
-        assert!(
-            effect
-                .check_context(&manifest, &grants, &inputs, Some(&action))
-                .is_ok()
-        );
-        assert!(
-            effect
-                .check_context(&manifest, &grants, &inputs, None)
-                .is_err()
-        );
-        assert!(
-            effect
-                .check_context(&ordinary, &grants, &inputs, Some(&action))
-                .is_err()
-        );
-        assert!(
-            effect
-                .check_context(&manifest, &[], &inputs, Some(&action))
-                .is_err()
-        );
+        let command = Command::OpenReviewBody { selection, target };
+        assert!(command.check_context(&manifest, &grants, &inputs).is_ok());
+        assert!(command.check_context(&ordinary, &grants, &inputs).is_err());
+        assert!(command.check_context(&manifest, &[], &inputs).is_err());
         let wrong = Inputs {
             scope: Scope::Tab {
                 tab: PageTab::Assets,
             },
             ..inputs.clone()
         };
-        assert!(
-            effect
-                .check_context(&manifest, &grants, &wrong, Some(&action))
-                .is_err()
-        );
+        assert!(command.check_context(&manifest, &grants, &wrong).is_err());
     }
     for day in ["2026-09-06", "2026-12-06", "2026-12-5"] {
-        let effect = Effect::Command {
-            command: Command::OpenReviewBody {
-                selection,
-                target: ReviewBodyTarget::WeightDay { day: day.into() },
-            },
+        let command = Command::OpenReviewBody {
+            selection,
+            target: ReviewBodyTarget::WeightDay { day: day.into() },
         };
-        assert!(
-            effect
-                .check_context(&manifest, &grants, &inputs, Some(&action))
-                .is_err()
-        );
+        assert!(command.check_context(&manifest, &grants, &inputs).is_err());
     }
     let mut invalid = manifest.clone();
     invalid.inputs.review.as_mut().unwrap().sections = vec![ReviewSection::Finance];
@@ -1487,19 +1275,13 @@ fn spending_records_are_complete_cross_currency_exact_and_prefer_native_money() 
         .push(transaction_row("tx", ReviewCurrency::Hkd));
     detail.page.total = 2;
     assert!(detail.check(&manifest, "2026-12-05").is_ok());
-    let action = Interaction::Action {
-        id: "open".into(),
-        payload: None,
-    };
-    let command = Effect::Command {
-        command: Command::OpenReviewFinance {
-            selection: detail.selection,
-            target: ReviewFinanceTarget::Transaction {
-                kind: detail.kind,
-                id: "tx".into(),
-                day: "2026-12-05".into(),
-                currency: ReviewCurrency::Usd,
-            },
+    let command = Command::OpenReviewFinance {
+        selection: detail.selection,
+        target: ReviewFinanceTarget::Transaction {
+            kind: detail.kind,
+            id: "tx".into(),
+            day: "2026-12-05".into(),
+            currency: ReviewCurrency::Usd,
         },
     };
     let inputs = Inputs {
@@ -1509,7 +1291,7 @@ fn spending_records_are_complete_cross_currency_exact_and_prefer_native_money() 
     };
     assert!(
         command
-            .check_context(&manifest, &[Permission::ReadReview], &inputs, Some(&action))
+            .check_context(&manifest, &[Permission::ReadReview], &inputs)
             .is_ok()
     );
     detail.page.total = 0;
@@ -1532,85 +1314,32 @@ fn advanced_finance_queries_and_targets_need_specific_opt_in_scope_and_grant() {
         },
         ..Default::default()
     };
-    let query = Effect::Query {
-        id: "detail".into(),
-        query: Query::ReviewFinanceDetail {
-            selection,
-            kind: ReviewFinanceDetailKind::IncomeCategories,
-            category: None,
-            page: crate::PageRequest {
-                offset: 0,
-                limit: 16,
-            },
+    let query = Query::ReviewFinanceDetail {
+        selection,
+        kind: ReviewFinanceDetailKind::IncomeCategories,
+        category: None,
+        page: crate::PageRequest {
+            offset: 0,
+            limit: 16,
         },
     };
-    let event = Interaction::QueryResult {
-        id: "detail".into(),
-        query: QueryKind::ReviewFinanceDetail,
-        value: serde_json::to_value(finance_detail(
-            ReviewFinanceDetailKind::SpendingCategories,
-            category_row(),
-        ))
-        .unwrap(),
-    };
-    assert!(
-        query
-            .check_context(&manifest, &grants, &inputs, None)
-            .is_ok()
-    );
-    assert!(
-        query
-            .check_context(&ordinary, &grants, &inputs, None)
-            .is_err()
-    );
-    assert!(query.check_context(&manifest, &[], &inputs, None).is_err());
-    assert!(
-        event
-            .check(&manifest, &grants, &inputs, Slot::ExtensionPage)
-            .is_ok()
-    );
-    assert!(
-        event
-            .check(&ordinary, &grants, &inputs, Slot::ExtensionPage)
-            .is_err()
-    );
-    assert!(
-        event
-            .check(&manifest, &[], &inputs, Slot::ExtensionPage)
-            .is_err()
-    );
+    let detail = finance_detail(ReviewFinanceDetailKind::SpendingCategories, category_row());
+    detail.check(&manifest, &inputs.today).unwrap();
+    assert!(detail.check(&ordinary, &inputs.today).is_err());
+    assert!(query.check_context(&manifest, &grants, &inputs).is_ok());
+    assert!(query.check_context(&ordinary, &grants, &inputs).is_err());
+    assert!(query.check_context(&manifest, &[], &inputs).is_err());
     let mut nonfinance = manifest.clone();
     nonfinance.inputs.review.as_mut().unwrap().sections = vec![ReviewSection::Notes];
     assert!(nonfinance.check().is_err());
-    let action = Interaction::Action {
-        id: "open".into(),
-        payload: None,
-    };
     let check = |target: ReviewFinanceTarget, selection: ReviewSelection, allowed: bool| {
-        let effect = Effect::Command {
-            command: Command::OpenReviewFinance { selection, target },
-        };
+        let command = Command::OpenReviewFinance { selection, target };
         assert_eq!(
-            effect
-                .check_context(&manifest, &grants, &inputs, Some(&action))
-                .is_ok(),
+            command.check_context(&manifest, &grants, &inputs).is_ok(),
             allowed
         );
-        assert!(
-            effect
-                .check_context(&ordinary, &grants, &inputs, Some(&action))
-                .is_err()
-        );
-        assert!(
-            effect
-                .check_context(&manifest, &[], &inputs, Some(&action))
-                .is_err()
-        );
-        assert!(
-            effect
-                .check_context(&manifest, &grants, &inputs, None)
-                .is_err()
-        );
+        assert!(command.check_context(&ordinary, &grants, &inputs).is_err());
+        assert!(command.check_context(&manifest, &[], &inputs).is_err());
         let wrongscope = Inputs {
             scope: Scope::Tab {
                 tab: PageTab::Assets,
@@ -1618,8 +1347,8 @@ fn advanced_finance_queries_and_targets_need_specific_opt_in_scope_and_grant() {
             ..inputs.clone()
         };
         assert!(
-            effect
-                .check_context(&manifest, &grants, &wrongscope, Some(&action))
+            command
+                .check_context(&manifest, &grants, &wrongscope)
                 .is_err()
         );
     };
@@ -1829,10 +1558,6 @@ fn day_commands_use_declared_sections_and_exact_period() {
         },
         ..Default::default()
     };
-    let action = Interaction::Action {
-        id: "open".into(),
-        payload: None,
-    };
     let selection = ReviewSelection {
         period: ReviewPeriod::Week,
         back: 0,
@@ -1840,40 +1565,19 @@ fn day_commands_use_declared_sections_and_exact_period() {
     };
     for day in ["2026-11-30", "2026-12-06"] {
         // Either Monday- or Sunday-start convention.
-        let effect = Effect::Command {
-            command: Command::OpenReviewDay {
-                selection,
-                day: day.into(),
-            },
+        let command = Command::OpenReviewDay {
+            selection,
+            day: day.into(),
         };
-        assert!(
-            effect
-                .check_context(&manifest, &grants, &inputs, Some(&action))
-                .is_ok()
-        );
-        assert!(
-            effect
-                .check_context(&manifest, &[], &inputs, Some(&action))
-                .is_err()
-        );
-        assert!(
-            effect
-                .check_context(&manifest, &grants, &inputs, None)
-                .is_err()
-        );
+        assert!(command.check_context(&manifest, &grants, &inputs).is_ok());
+        assert!(command.check_context(&manifest, &[], &inputs).is_err());
     }
     for day in ["2026-11-29", "2026-12-07", "2026-12-6", "2026-12-32"] {
-        let effect = Effect::Command {
-            command: Command::OpenReviewDay {
-                selection,
-                day: day.into(),
-            },
+        let command = Command::OpenReviewDay {
+            selection,
+            day: day.into(),
         };
-        assert!(
-            effect
-                .check_context(&manifest, &grants, &inputs, Some(&action))
-                .is_err()
-        );
+        assert!(command.check_context(&manifest, &grants, &inputs).is_err());
     }
     let previous = ReviewSelection {
         period: ReviewPeriod::Month,
@@ -1882,28 +1586,20 @@ fn day_commands_use_declared_sections_and_exact_period() {
     };
     assert!(check_review_day(previous, "2026-11-30", "2026-12-06").is_ok());
     assert!(check_review_day(previous, "2026-12-01", "2026-12-06").is_err());
-    let day = Effect::Command {
-        command: Command::OpenReviewDay {
-            selection,
-            day: "2026-12-06".into(),
-        },
+    let day = Command::OpenReviewDay {
+        selection,
+        day: "2026-12-06".into(),
     };
     let mut notes = manifest.clone();
     notes.inputs.review.as_mut().unwrap().sections = vec![ReviewSection::Notes];
-    assert!(
-        day.check_context(&notes, &grants, &inputs, Some(&action))
-            .is_err()
-    );
+    assert!(day.check_context(&notes, &grants, &inputs).is_err());
     let badscope = Inputs {
         scope: Scope::Tab {
             tab: PageTab::Assets,
         },
         ..inputs
     };
-    assert!(
-        day.check_context(&manifest, &grants, &badscope, Some(&action))
-            .is_err()
-    );
+    assert!(day.check_context(&manifest, &grants, &badscope).is_err());
 }
 
 #[test]
@@ -2057,24 +1753,10 @@ fn review_requests_and_navigation_are_permission_scope_and_area_checked() {
     let manifest = manifest();
     let selection = summary().selection;
     let grant = [Permission::ReadReview];
-    let query = Effect::Query {
-        id: "review".into(),
-        query: Query::ReviewSummary { selection },
-    };
-    let command = Effect::Command {
-        command: Command::OpenReviewDay {
-            selection,
-            day: "2026-12-03".into(),
-        },
-    };
-    let action = Interaction::Action {
-        id: "open".into(),
-        payload: None,
-    };
-    let event = Interaction::QueryResult {
-        id: "review".into(),
-        query: QueryKind::ReviewSummary,
-        value: serde_json::to_value(summary()).unwrap(),
+    let query = Query::ReviewSummary { selection };
+    let command = Command::OpenReviewDay {
+        selection,
+        day: "2026-12-03".into(),
     };
     for (scope, allowed) in [
         (Scope::Page, true),
@@ -2118,34 +1800,14 @@ fn review_requests_and_navigation_are_permission_scope_and_area_checked() {
             ..Default::default()
         };
         assert_eq!(
-            query
-                .check_context(&manifest, &grant, &inputs, None)
-                .is_ok(),
+            query.check_context(&manifest, &grant, &inputs).is_ok(),
             allowed
         );
         assert_eq!(
-            command
-                .check_context(&manifest, &grant, &inputs, Some(&action))
-                .is_ok(),
+            command.check_context(&manifest, &grant, &inputs).is_ok(),
             allowed
         );
-        assert_eq!(
-            event
-                .check(&manifest, &grant, &inputs, Slot::ExtensionPage)
-                .is_ok(),
-            allowed
-        );
-        assert!(query.check_context(&manifest, &[], &inputs, None).is_err());
-        assert!(
-            command
-                .check_context(&manifest, &grant, &inputs, None)
-                .is_err()
-        );
-        assert!(
-            event
-                .check(&manifest, &[], &inputs, Slot::ExtensionPage)
-                .is_err()
-        );
+        assert!(query.check_context(&manifest, &[], &inputs).is_err());
     }
     let inputs = Inputs {
         today: "2026-12-05".into(),
@@ -2156,25 +1818,14 @@ fn review_requests_and_navigation_are_permission_scope_and_area_checked() {
     let spec = limited.inputs.review.as_mut().unwrap();
     spec.max_back = 0;
     spec.sections = vec![ReviewSection::Finance];
-    assert!(
-        command
-            .check_context(&limited, &grant, &inputs, Some(&action))
-            .is_err()
-    );
-    let query = Effect::Query {
-        id: "review".into(),
-        query: Query::ReviewSummary {
-            selection: ReviewSelection {
-                back: 1,
-                ..selection
-            },
+    assert!(command.check_context(&limited, &grant, &inputs).is_err());
+    let query = Query::ReviewSummary {
+        selection: ReviewSelection {
+            back: 1,
+            ..selection
         },
     };
-    assert!(
-        query
-            .check_context(&limited, &grant, &inputs, None)
-            .is_err()
-    );
+    assert!(query.check_context(&limited, &grant, &inputs).is_err());
     limited
         .inputs
         .review

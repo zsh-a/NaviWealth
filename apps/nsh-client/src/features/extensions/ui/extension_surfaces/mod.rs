@@ -2,10 +2,10 @@
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use navi_extensions::{ReviewSelection, Scope, Slot};
+use navi_extensions::{Scope, Slot};
 use nsh_core::prelude::*;
 
-use crate::extension_host as extensions;
+use crate::extension_host::{self as extensions, bridge::native_pages};
 
 mod events;
 mod foreground;
@@ -152,80 +152,50 @@ pub(crate) fn foreground_host() -> AnyElement {
     foreground::host()
 }
 
-/// Native system UI within a provider's contribution surface.
 #[derive(Clone, PartialEq, Props)]
-pub struct NativeContributionProps {
+pub struct NativeTodayProps {
+    /// Provider of the selected page.
     pub extension: Prop<String>,
+    /// Serialized parent page scope.
     pub scope: Prop<String>,
-    pub kind: Prop<String>,
-    #[prop(default)]
-    pub selection: Prop<Option<String>>,
-    /// Placement of native Today suggestions and quick log controls.
-    #[prop(default)]
-    pub placement: Prop<Option<String>>,
-    /// The provider's pending Today actions. Private reminders never cross into TSX.
+    /// One of "suggestions" or "quick-log".
+    pub placement: Prop<String>,
+    /// Only the provider's pending actions. Private reminders stay in the host.
     #[prop(default)]
     pub pending: Prop<Option<String>>,
 }
 
+/// The two host-owned controls a Today provider can place on its page.
 #[component]
-pub fn NativeContribution(props: NativeContributionProps) -> impl IntoElement {
+pub fn NativeToday(props: NativeTodayProps) -> impl IntoElement {
     dynamic(move || {
-        let id = props.extension.get();
         let Ok(scope) = serde_json::from_str::<Scope>(&props.scope.get()) else {
             return view().into_element();
         };
-        let kind = props.kind.get();
-        let placement = props.placement.get().unwrap_or_else(|| "all".into());
-        let selection = props
-            .selection
-            .get()
-            .and_then(|value| serde_json::from_str::<ReviewSelection>(&value).ok());
-        let Some((Slot::TodayCards, expected)) = extensions::get(&id).and_then(|owner| {
-            extensions::bridge::native_pages::contribution_scope(&owner, &scope, &kind, selection)
-        }) else {
-            return view().into_element();
-        };
-        let current_scope = scope.clone();
-        let page = stored((id.clone(), scope.clone()));
-        let active = computed(move || {
-            extensions::bridge::native_pages::active(&props.extension.get(), &current_scope)
-        });
+        let page = stored((props.extension.get(), scope));
+        let placement = props.placement.get();
+        let active = computed(move || page.with(|(id, scope)| native_pages::active(id, scope)));
         let interactive =
             computed(move || active.get() && !crate::shell::record_actions::overlay_open());
         when(
-            move || {
-                extensions::get(&id).is_some_and(|owner| {
-                    owner.enabled
-                        && extensions::bridge::native_pages::contribution_scope(
-                            &owner, &scope, &kind, selection,
-                        )
-                        .is_some_and(|(slot, child_scope)| {
-                            slot == Slot::TodayCards && child_scope == expected
-                        })
-                })
-            },
-            move || {
-                let suggestions = placement == "all" || placement == "suggestions";
-                view()
-                    .gap_3()
-                    .child(suggestions.then(move || {
-                        crate::shell::attention::today(page, props.pending, active, interactive)
-                    }))
-                    .child(
-                        (placement == "all" || placement == "quick-log").then(move || {
-                            view()
-                                .pointer_events(move || {
-                                    if interactive.get() {
-                                        PointerEvents::Auto
-                                    } else {
-                                        PointerEvents::None
-                                    }
-                                })
-                                .accessibility_elements_hidden(move || !interactive.get())
-                                .child(events::quick_log(interactive))
-                        }),
-                    )
+            move || page.with(|(id, scope)| native_pages::can_show_today(id, scope)),
+            move || match placement.as_str() {
+                "suggestions" => {
+                    crate::shell::attention::today(page, props.pending, active, interactive)
+                        .into_element()
+                }
+                "quick-log" => view()
+                    .pointer_events(move || {
+                        if interactive.get() {
+                            PointerEvents::Auto
+                        } else {
+                            PointerEvents::None
+                        }
+                    })
+                    .accessibility_elements_hidden(move || !interactive.get())
+                    .child(events::quick_log(interactive))
+                    .into_element(),
+                _ => view().into_element(),
             },
         )
         .into_element()

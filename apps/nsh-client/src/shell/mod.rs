@@ -114,7 +114,7 @@ pub fn shell(native_slots: crate::shell::native_slots::NativeSlots) -> impl Into
                                 crate::features::records::ui::records::records_day_page(day, filter)
                             }
                             Route::ReviewNoteDay(day) => {
-                                crate::features::review::ui::review_note::note_day_page(day)
+                                crate::features::review::ui::note::note_day_page(day)
                             }
                             Route::SavedBatch { id, records } => {
                                 crate::features::capture::ui::receipt::batch_page(id, records)

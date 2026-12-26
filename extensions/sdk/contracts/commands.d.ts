@@ -60,10 +60,7 @@ import type {
 } from "./services";
 import type { TodayAction, TodaySummary } from "./today";
 
-// Host interactions and capability requests.
-/** A foreground turn: an exact owner-selected action or a host query result.
- * An initial render has no event. Query replies are delivered to the same entry.
- */
+/** Native query responses, keyed by the request's type. */
 export type QueryResults = {
   "integration-status": IntegrationStatus;
   spending: SpendingSummary;
@@ -144,8 +141,7 @@ export type Query =
   | {
       type: "account-detail";
       id: string;
-      /** Omit for a month. Only hosts that return `period` accept another. */
-      period?: HoldingPeriod;
+      period: HoldingPeriod;
       transactions: PageRequest;
       checks: PageRequest;
     }

@@ -89,7 +89,7 @@ fn valid_records(records: &[Record], confirmed: bool) -> bool {
             Record::Price {
                 security, price, ..
             } => !security.trim().is_empty() && security.len() <= 512 && *price >= 0,
-            Record::Note { text, .. } => crate::features::review::notes::valid_note(text),
+            Record::Note { text, .. } => crate::features::review::notes::valid(text),
             Record::Account {
                 account, purpose, ..
             } => account.is_cash() && account.kind() == purpose.kind(),

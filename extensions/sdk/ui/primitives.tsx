@@ -1,38 +1,27 @@
 import { Design, DesignGlyph } from "naviwealth/native";
-import { colorScheme, effect, signal, Text } from "nsh";
+import { type Accessor, colorScheme, signal, Text } from "nsh";
 import type { JSX, TextStyle } from "nsh/types";
-import { readPalette } from "../palette";
+import { type Palette, readPalette } from "../palette";
 
-// Native Rust and TSX resolve the same design roles; feature packages own layout.
-const activePalette = signal("");
+// Subscribe once per module. The host key changes with both theme and effects.
+const key = signal<Accessor<string> | null>(null);
+const palettes = new Map<string, Palette>();
 let subscribed = false;
-function ensurePaletteSubscription() {
-  if (subscribed) {
-    return;
-  }
-  subscribed = true;
-  // Store extensions can also run on API 4 hosts with a fixed material.
-  const changes = typeof Design.paletteKey === "function" ? Design.paletteKey() : Design.theme?.();
-  void changes?.then((choice) => {
-    effect(() => activePalette.set(choice()));
-  });
-}
 
-const palettes = new Map<string, ReturnType<typeof readPalette>>();
 export function palette() {
-  ensurePaletteSubscription();
+  if (!subscribed) {
+    subscribed = true;
+    void Design.paletteKey().then(key.set);
+  }
   return () => {
-    const id = activePalette();
+    const id = key()?.();
     const dark = colorScheme() === "dark";
     const cached = id && palettes.get(`${id}:${dark}`);
     if (cached) {
       return cached;
     }
     const value = readPalette(dark);
-    const resolved = value.paletteKey ?? value.theme;
-    if (resolved) {
-      palettes.set(`${resolved}:${dark}`, value);
-    }
+    palettes.set(`${value.paletteKey}:${dark}`, value);
     return value;
   };
 }
@@ -100,7 +89,7 @@ export function textStyle(role: TextRole): TextStyle {
   typeStyles ??= Design.typography() as Record<TextRole, TextStyle>;
   return typeStyles[role];
 }
-export function toneColor(p: ReturnType<typeof readPalette>, tone: Tone) {
+export function toneColor(p: Palette, tone: Tone) {
   return tone === "accent" ? p.accentInk : p[tone];
 }
 export function DesignText(

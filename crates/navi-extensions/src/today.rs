@@ -15,12 +15,10 @@ pub struct TodaySummary {
     pub first_use: bool,
     pub pending_count: u32,
     pub pending_names: Vec<String>,
-    #[serde(default)]
     pub receipt_count: u32,
+    #[serde(deserialize_with = "required_nullable")]
     pub receipt_action: Option<crate::ReceiptAction>,
-    #[serde(default)]
     pub statement_pending: bool,
-    #[serde(default)]
     pub has_favorites: bool,
     pub review_ready: bool,
     pub account_ready: bool,
@@ -32,15 +30,15 @@ pub struct TodaySummary {
     pub nutrition: Option<TodayNutrition>,
     /// The latest main meal whose usual time has passed without a record, for
     /// an owner who logs that meal regularly.
-    #[serde(default)]
+    #[serde(deserialize_with = "required_nullable")]
     pub missing_meal: Option<TodayMeal>,
     #[serde(deserialize_with = "required_nullable")]
     pub goal_kcal: Option<f64>,
     #[serde(deserialize_with = "required_nullable")]
     pub body: Option<TodayBody>,
     pub garmin: TodayWearable,
-    /// The optional monthly CNY budget's pace for today; absent without one.
-    #[serde(default)]
+    /// The optional monthly CNY budget's pace for today; null without one.
+    #[serde(deserialize_with = "required_nullable")]
     pub budget: Option<TodayBudget>,
 }
 
@@ -277,14 +275,14 @@ impl TodaySummary {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{
-        Command, Effect, Inputs, Interaction, Manifest, Permission, Query, QueryKind, Slot,
-    };
-    use serde_json::{Value, json};
+    use crate::{Command, Inputs, Manifest, Permission, Query};
+    use serde_json::json;
 
     fn summary() -> TodaySummary {
         serde_json::from_value(json!({
             "day":"2026-12-06","first_use":false,"pending_count":3,"pending_names":["Lunch","Walk"],
+            "receipt_count":0,"receipt_action":null,"statement_pending":false,"has_favorites":false,
+            "missing_meal":null,"budget":null,
             "review_ready":true,"account_ready":true,"ledger_present":true,"spending_count":2,
             "spending":[{"currency":"CNY","minor":"170141183460469231731687303715884105727"},{"currency":"HKD","minor":"-200"}],
             "nutrition":{"meals":2,"kcal":750,"protein_g":45,"carbs_g":90,"fat_g":25},"goal_kcal":1800,
@@ -422,26 +420,12 @@ mod tests {
     }
 
     #[test]
-    fn today_queries_and_native_actions_require_grant_scope_and_owner_action() {
+    fn today_queries_and_commands_require_scope_and_grant() {
         let manifest = manifest();
         let grants = [Permission::ReadToday];
-        let query = Effect::Query {
-            id: "today".into(),
-            query: Query::TodaySummary {},
-        };
-        let command = Effect::Command {
-            command: Command::TodayAction {
-                target: TodayAction::NewEntry,
-            },
-        };
-        let action = Interaction::Action {
-            id: "open".into(),
-            payload: None,
-        };
-        let result = Interaction::QueryResult {
-            id: "today".into(),
-            query: QueryKind::TodaySummary,
-            value: serde_json::to_value(summary()).unwrap(),
+        let query = Query::TodaySummary {};
+        let command = Command::TodayAction {
+            target: TodayAction::NewEntry,
         };
         for (scope, allowed) in [
             (Scope::Today, true),
@@ -487,34 +471,14 @@ mod tests {
                 ..Default::default()
             };
             assert_eq!(
-                query
-                    .check_context(&manifest, &grants, &inputs, None)
-                    .is_ok(),
+                query.check_context(&manifest, &grants, &inputs).is_ok(),
                 allowed
             );
             assert_eq!(
-                command
-                    .check_context(&manifest, &grants, &inputs, Some(&action))
-                    .is_ok(),
+                command.check_context(&manifest, &grants, &inputs).is_ok(),
                 allowed
             );
-            assert_eq!(
-                result
-                    .check(&manifest, &grants, &inputs, Slot::ExtensionPage)
-                    .is_ok(),
-                allowed
-            );
-            assert!(query.check_context(&manifest, &[], &inputs, None).is_err());
-            assert!(
-                command
-                    .check_context(&manifest, &grants, &inputs, None)
-                    .is_err()
-            );
-            assert!(
-                result
-                    .check(&manifest, &[], &inputs, Slot::ExtensionPage)
-                    .is_err()
-            );
+            assert!(query.check_context(&manifest, &[], &inputs).is_err());
         }
         let inputs = Inputs {
             today: "2026-12-06".into(),
@@ -523,24 +487,11 @@ mod tests {
         };
         let mut denied = manifest.clone();
         denied.permissions.clear();
-        assert!(
-            query
-                .check_context(&denied, &grants, &inputs, None)
-                .is_err()
-        );
-        assert!(
-            command
-                .check_context(&denied, &grants, &inputs, Some(&action))
-                .is_err()
-        );
-        assert!(
-            result
-                .check(&denied, &grants, &inputs, Slot::ExtensionPage)
-                .is_err()
-        );
+        assert!(query.check_context(&denied, &grants, &inputs).is_err());
+        assert!(command.check_context(&denied, &grants, &inputs).is_err());
         assert_eq!(
             serde_json::to_value(&command).unwrap(),
-            json!({"type":"command","command":{"type":"today-action","target":"new-entry"}})
+            json!({"type":"today-action","target":"new-entry"})
         );
         assert!(
             serde_json::from_value::<Query>(json!({"type":"today-summary","day":"2026-12-05"}))
@@ -550,8 +501,10 @@ mod tests {
             today: "2026-12-5".into(),
             ..inputs
         };
-        assert!(query.check_context(&manifest, &grants, &bad, None).is_err());
-        let wire: Value = serde_json::to_value(&result).unwrap();
-        assert_eq!(wire["query"], "today-summary");
+        assert!(query.check_context(&manifest, &grants, &bad).is_err());
+        assert_eq!(
+            serde_json::to_value(query).unwrap(),
+            json!({"type":"today-summary"})
+        );
     }
 }

@@ -67,6 +67,19 @@ test("scope includes commits, staged, working and untracked files without full m
   assert.doesNotMatch(result, /npm run check/);
 });
 
+test("native flows start with their own route, fixtures and model transport", (t) => {
+  const { write, plan } = repository(t);
+  for (const name of ["assistant-extension", "assistant-tasks", "body-detail", "event-review", "statement"]) {
+    write("apps/nsh-client/tests/ui/" + name + "-native.test.ts", "changed");
+  }
+  const output = plan();
+  assert.match(output, /NW_PREVIEW_ROUTE=assistant-extension nsh test --target linux tests\/ui\/assistant-extension-native/);
+  assert.match(output, /python3 tests\/fixtures\/assistant-sse.py nsh test --target linux tests\/ui\/assistant-tasks-native/);
+  assert.match(output, /NW_PREVIEW=weights nsh test --target linux tests\/ui\/body-detail-native/);
+  assert.match(output, /NW_PREVIEW=account,event-review NW_PREVIEW_BASE_URL=http:\/\/127\.0\.0\.1:18799\/v1 nsh test --target linux tests\/ui\/event-review-native/);
+  assert.match(output, /NW_PREVIEW=statement-review NW_PREVIEW_ROUTE=statement-import nsh test --target linux tests\/ui\/statement-native/);
+});
+
 test("clean main checks last commit; explicit base and rename boundaries are honored", (t) => {
   const { git, write, plan } = repository(t);
   write("crates/navi-health/tests/body.rs", "changed");

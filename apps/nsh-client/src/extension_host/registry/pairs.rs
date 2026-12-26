@@ -230,17 +230,7 @@ fn collect(
                     .collect::<Option<Vec<Fact>>>()?
             };
             let records = if let Some(days) = dep.events_days {
-                let today = clock::today();
-                let mut from = today.plus_days(1 - i32::from(days));
-                let mut to = today;
-                if let Scope::Review {
-                    from: first,
-                    to: last,
-                } = scope
-                {
-                    from = from.max(first.parse().ok()?);
-                    to = to.min(last.parse().ok()?);
-                }
+                let range = scope.read_window(clock::today().0, days);
                 let kinds = events::package_kinds(&dep.provider);
                 // A selected nonfinance detail receives named shared kinds,
                 // not the provider's event history. The exact selected event
@@ -260,8 +250,9 @@ fn collect(
                             .filter(|event| {
                                 event.extension_id == dep.provider
                                     && &event.kind_id == id
-                                    && event.day >= from
-                                    && event.day <= to
+                                    && range
+                                        .as_ref()
+                                        .is_some_and(|days| days.contains(&event.day.0))
                                     && kind.value.accepts(event.value)
                             })
                             .map(|event| EventInput {
@@ -484,7 +475,8 @@ mod projection_tests {
             &reader.manifest,
             &reader.manifest.permissions,
             scoped.clone(),
-        );
+        )
+        .unwrap();
         assert!(
             selected.events.is_none()
                 && selected.transactions.is_none()
@@ -509,8 +501,7 @@ mod projection_tests {
             "use the immutable stored label, not renamed definition"
         );
         assert_eq!(value, EventValue::Quantity(2));
-        // A pair's one-day declaration means today only; the owner's own
-        // legacy event read window includes yesterday.
+        // One calendar day means today for both the owner and a paired reader.
         for id in [&old, &future, &custom_id] {
             assert!(
                 ext_inputs::build(
@@ -518,22 +509,26 @@ mod projection_tests {
                     &reader.manifest.permissions,
                     own_scope(id)
                 )
+                .unwrap()
                 .record
                 .is_none()
             );
         }
         assert!(
             ext_inputs::build(&provider.manifest, &[], own_scope(&old))
+                .unwrap()
                 .record
-                .is_some()
+                .is_none()
         );
         assert!(
             ext_inputs::build(&provider.manifest, &[], own_scope(&custom_id))
+                .unwrap()
                 .record
                 .is_some()
         );
         assert!(
             ext_inputs::build(&provider.manifest, &[], own_scope(&future))
+                .unwrap()
                 .record
                 .is_none()
         );
@@ -546,6 +541,7 @@ mod projection_tests {
                     id: first.clone()
                 }
             )
+            .unwrap()
             .record
             .is_none()
         );
@@ -558,16 +554,11 @@ mod projection_tests {
                 &reader.manifest.permissions,
                 scoped.clone()
             )
-            .record
-            .is_none()
+            .is_err()
         );
         set_pair_granted("reader", &dep, true).unwrap();
         crate::extension_host::registry().update(|r| r.0[0].enabled = false);
-        assert!(
-            ext_inputs::build(&reader.manifest, &reader.manifest.permissions, scoped)
-                .record
-                .is_none()
-        );
+        assert!(ext_inputs::build(&reader.manifest, &reader.manifest.permissions, scoped).is_err());
         text("Selected event projection checked")
     }
 

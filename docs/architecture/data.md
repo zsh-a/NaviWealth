@@ -21,6 +21,8 @@ Use the [standalone converter](../guides/backup-restore.md) before restoring a 0
 3. Publish the affected slices together. A meal edit revises the relevant day's totals, not the ledger. An import publishes the new accounts and entries. Undo uses the same receipt-driven update path.
 4. Rebuild derived indexes on demand. Records sorts compact source positions by time and kind. A detail lookup narrows the search to the selected day and compares IDs in the source snapshot, without copying an ID for every timeline row. Full snapshot reconstruction belongs to startup, restore and recovery. The timeline reuses date groups while its immutable page prefix is unchanged. Only the boundary date can gain rows on append; replacing any earlier page triggers row reconciliation.
 
+The [ledger](../../apps/nsh-client/src/features/finance/ledger.rs) publishes transactions ordered by time and ID. Use `transaction_range` for inclusive day bounds. Read the shared snapshots directly; clone only the row being edited. The [Records provider and native day inspector](../../apps/nsh-client/src/features/records/record_projection.rs) capture the same selected sources. Outside the provider’s date window, the inspector builds one day’s details and the nearest matching dates, even when the selected day is empty.
+
 After a successful transaction, [ChangeSet](../../apps/nsh-client/src/app/changes.rs) batches the affected record projections for capture, edits and Undo. Manual and automatic imports use the same receipt publication path. If a ledger or measurement delta cannot be read, reload that projection, never repeat the write. A failed review refresh removes the stale review from the screen without discarding any remaining SQLite draft. The committed receipt still supports Undo and extension notifications.
 
 The [quick expense sheet](../../apps/nsh-client/src/features/finance/ui/transactions/quick.rs) accepts a date, never a prefilled amount or a write command. It uses the same account and category pickers and balanced postings as the transaction editor. A first cash account and its expense are saved together. The Undo action compares the complete saved entry before removing it.
@@ -68,6 +70,8 @@ While the app is active, every committed change recalculates the [plan](../../ap
 ## Query runtime
 
 [Query sources](../../apps/nsh-client/src/extension_host/queries/query_sources.rs) bind a typed request to its exact source revisions and permitted scope. Declare each source and its observer together in `source_observers!`. A `SourceSet` selects subscriptions, never grants access. Private namespace revisions remain specific to each package. A pull to refresh advances the active tab's read sequence without changing grants, remounting the page or refreshing network data.
+
+[Migration 20](../../apps/nsh-client/src/infrastructure/database/schema/review_readings.sql) registers period readings and gives every key a period, start date and currency. A [saved reading](../../apps/nsh-client/src/features/review/reading/storage.rs) travels with the exact facts it cites. Restore validates the pair before replacing the ledger. After commit, cancel any pending period readings and clear the in-memory results so neither a cache hit nor a late reply can reintroduce the previous ledger’s data.
 
 Review requires a selected week or month and a projection. Load only the requested sections for that period and its comparison span. A reading checks the selected key in memory and, on a miss, reads that one saved result without populating the live cache.
 

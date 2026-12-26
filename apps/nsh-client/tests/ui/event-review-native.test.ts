@@ -34,7 +34,7 @@ test("Native event review grants, consent and exact reading", async () => {
         return readingReply();
       }}, host:{params:{testMode:true}},
     });
-    const snap = (name:string) => app.screenshot(`.nsh/v5-event-review-${colorScheme}-${name}.png`);
+    const snap = (name:string) => app.screenshot(`.nsh/event-review-${colorScheme}-${name}.png`);
     await app.press("label:Settings");
     await reveal(app, "text:Personal Agent", 530);
     await app.press("text:Extensions");
@@ -58,8 +58,7 @@ test("Native event review grants, consent and exact reading", async () => {
     await app.press("label:Records");
     await app.press("label:Record type: Event");
     await app.press("text:头疼");
-    await app.waitFor("text:AI review");
-    await reveal(app, "text:Details", 230);
+    await app.waitFor("task-sheet >> text:AI review");
     await snap("detail");
     app.onDialog((dialog) => {
       expect(dialog.title).toBe("Send event review?");

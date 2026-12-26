@@ -212,13 +212,13 @@ pub fn apply() {
             .expect("preview model account");
         settings::edit(|s| s.goal_kcal = goal).unwrap();
     }
-    if has("meals") && untracked(meals::all).is_empty() {
+    if has("meals") && untracked(meals::snapshot).is_empty() {
         seed_meals();
     }
-    if has("records-sticky") && untracked(finance::transactions).is_empty() {
+    if has("records-sticky") && untracked(finance::transactions_snapshot).is_empty() {
         seed_records_sticky();
     }
-    if has("finance") && untracked(finance::transactions).is_empty() {
+    if has("finance") && untracked(finance::transactions_snapshot).is_empty() {
         use navi_finance::{
             account::{Account, AccountKind, defaults},
             journal::{self, Entry, Source},
@@ -278,7 +278,7 @@ pub fn apply() {
             ("Credit card", AccountKind::Liabilities, -234560),
         ] {
             let a = Account::new(kind, name).unwrap();
-            if !finance::accounts().contains(&a) {
+            if !finance::accounts_snapshot().contains(&a) {
                 let _ = finance::create_account(a.clone());
             }
             let day = clock::today().plus_days(-20);
@@ -292,7 +292,7 @@ pub fn apply() {
             let _ = finance::confirm_balance(check, 0);
         }
     }
-    if has("holdings") && finance::holdings().securities.is_empty() {
+    if has("holdings") && finance::holdings_snapshot().securities.is_empty() {
         use navi_finance::holdings::{Kind, Quote, Security, Trade};
         let name = if crate::i18n::s().lang == Lang::Zh {
             "沪深300ETF"
@@ -455,7 +455,7 @@ pub fn apply() {
         None
     };
     if has("favorites") && !untracked(favorites::any) {
-        for meal in untracked(meals::all).iter().take(4) {
+        for meal in untracked(meals::snapshot).iter().take(4) {
             favorites::save_from(meal).expect("preview favorite");
         }
     }
@@ -512,7 +512,7 @@ pub fn apply() {
         };
         let day = clock::today().0;
         let usd = Account::new_in(AccountKind::Assets, "Broker cash", Currency::USD).unwrap();
-        if !finance::accounts().contains(&usd) {
+        if !finance::accounts_snapshot().contains(&usd) {
             let entry = Entry {
                 id: "preview-usd-cash".into(),
                 at: day.at(9, 0, 0, 0),
@@ -706,7 +706,7 @@ pub fn apply() {
                 nav::push(Route::StatementImport);
                 return;
             }
-            if has("statement-review") && untracked(finance::transactions).is_empty() {
+            if has("statement-review") && untracked(finance::transactions_snapshot).is_empty() {
                 // The same representative file as the Rust import flow. Seed a
                 // real manual posting and remembered own-account mapping so
                 // the native duplicate evidence is produced by the domain.
@@ -746,8 +746,8 @@ pub fn apply() {
             if has("statement-review") && !crate::features::import::statement_import::has_draft() {
                 crate::infrastructure::tasks::spawn_app(async move {
                     crate::features::import::statement_import::open_file(
-                        "statement-v5.csv".into(),
-                        include_bytes!("../../tests/fixtures/statement-v5.csv").to_vec(),
+                        "statement-review.csv".into(),
+                        include_bytes!("../../tests/fixtures/statement-review.csv").to_vec(),
                     )
                     .await
                     .expect("preview import file");
@@ -847,7 +847,7 @@ fn seed_subscription_statement() {
         statement::Provider,
     };
     let today = clock::today();
-    if untracked(finance::transactions).is_empty() {
+    if untracked(finance::transactions_snapshot).is_empty() {
         let old = Account::parse("资产:Old wallet").unwrap();
         let new = Account::parse("资产:New wallet").unwrap();
         for days in [61, 31] {
@@ -908,10 +908,10 @@ pub fn balance_value() -> Option<i64> {
 fn seed_drafts() {
     use crate::features::capture::model::{Record, Status, Turn};
     use navi_health::recognition::Recognition;
-    let meals = untracked(meals::all);
+    let meals = untracked(meals::snapshot);
     let today = untracked(clock::today);
     for (index, (meal, image)) in meals
-        .into_iter()
+        .iter()
         .filter_map(|m| {
             crate::features::records::attachments::cover("meal", &m.id).map(|name| (m, name))
         })
@@ -937,8 +937,12 @@ fn seed_drafts() {
             payment: None,
             portion: None,
             estimate: Recognition {
-                title: meal.title,
-                foods: if index == 0 { meal.foods } else { Vec::new() },
+                title: meal.title.clone(),
+                foods: if index == 0 {
+                    meal.foods.clone()
+                } else {
+                    Vec::new()
+                },
                 skipped: 0,
             },
         }];
@@ -958,7 +962,7 @@ pub fn home_opened(finance: Signal<Option<String>>) {
             nav::select(nav::Tab::Records);
             let day = untracked(clock::today).plus_days(-1);
             set_timeout(std::time::Duration::from_millis(600), move || {
-                nav::open_records_day(day, nav::RecordsFocus::All)
+                nav::open_records_day(day, nav::RecordFocus::All)
             });
         }
         Ok("records-jump") => {

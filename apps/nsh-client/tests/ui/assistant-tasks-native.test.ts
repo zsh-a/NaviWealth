@@ -1,10 +1,6 @@
 import { expect, open, test } from "nsh/test";
 
-// Start python3 tests/fixtures/assistant-sse.py in a separate terminal.
-// NW_PREVIEW=account NW_PREVIEW_BASE_URL=http://127.0.0.1:18799/v1
-// nsh test --target linux tests/ui/assistant-tasks-native.test.ts
-// The agent's own HTTP transport uses this loopback provider, rather than
-// the development host's fetch interception.
+// python3 tests/fixtures/assistant-sse.py nsh test --target linux tests/ui/assistant-tasks-native.test.ts
 
 test("Personal Agent task directory shows actual completed task and exact source", async () => {
   for (const colorScheme of ["light", "dark"] as const) {

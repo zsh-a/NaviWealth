@@ -32,8 +32,6 @@ fixtures silently. Regenerate [signed packages](../../extensions/README.md#build
 
 Dependency updates should be explicit `cargo update` commits reviewed with their lockfile diffs.
 
-If an existing NSH build cache reports a `globset` conflict with `rpi-tools`, update only the generated lockfile named in the error. From `apps/nsh-client/`, run `cargo update --manifest-path .nsh/rust-describe/Cargo.toml -p ignore --precise 0.4.23` (use `.nsh/rust/Cargo.toml` for the host workspace). Fresh workspaces resolve the compatible pair automatically.
-
 Inspect `./tool/check.sh --plan` before running it. For targeted checks, full verification and flow registration, see the [test strategy](testing.md).
 
 ## Extensions and mixed app
@@ -71,7 +69,7 @@ See [Extension Development](../../extensions/README.md) and [`apps/nsh-client/RE
 Cross-compile in WSL2 while running the emulator—and therefore the `adb` server—on Windows over WSL2 mirrored networking loopback (`wslinfo --networking-mode` must print `mirrored`).
 
 One-time setup:
-- **Windows:** Android Studio → Device Manager → create an API 45+ **Google APIs x86_64** AVD (not Google Play, which hides `adb root`) and launch it before running `adb` from WSL.
+- **Windows:** Android Studio → Device Manager → create an API 36 **Google APIs x86_64** AVD (not Google Play, which hides `adb root`) and launch it before running `adb` from WSL.
 - **WSL:** Install JDK 17 and Android SDK components (`cmdline-tools/latest`, `platform-tools`, `platforms;android-36`, `build-tools;35.0.1`, `ndk;27.2.12479018`) matching `.github/workflows/nsh-client.yml`. Export `JAVA_HOME`, `ANDROID_HOME`, `ANDROID_SDK_ROOT`, `ANDROID_NDK_HOME` and add `$JAVA_HOME/bin`, `$ANDROID_HOME/platform-tools` and `$ANDROID_HOME/cmdline-tools/latest/bin` to `PATH` in `~/.zshenv`.
 - Run `nsh component add android` to install the NSH Android runtime.
 

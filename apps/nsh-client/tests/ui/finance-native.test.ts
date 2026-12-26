@@ -3,7 +3,7 @@ import { expect, open, test } from "nsh/test";
 // Desktop visual acceptance with the app's synthetic, private preview ledger:
 // NW_PREVIEW=finance,assets,holdings,meals nsh test --target linux tests/ui/finance-native.test.ts
 // Accounting and edit/undo assertions live in the Rust headless suites.
-test("V5 native record and asset details", async () => {
+test("native record and asset details", async () => {
   for (const colorScheme of ["light", "dark"] as const) {
     const app = await open("../..", {
       locale: "en-US",
@@ -26,7 +26,7 @@ test("V5 native record and asset details", async () => {
     await app.press("text:−¥31.50");
     await app.waitFor("task-sheet >> text:Spending");
     expect(app.shows("label:Amount")).toBe(false);
-    await app.screenshot(`.nsh/v5-money-${colorScheme}.png`);
+    await app.screenshot(`.nsh/money-${colorScheme}.png`);
     await app.press("id:record-edit");
     await app.waitFor("label:Amount");
     await app.screenshot(`.nsh/finance-edit-${colorScheme}.png`);
@@ -38,7 +38,7 @@ test("V5 native record and asset details", async () => {
     await app.waitFor("text:Beef noodle soup");
     await app.press("text:Beef noodle soup");
     await app.waitFor("task-sheet >> text:Nutrition");
-    await app.screenshot(`.nsh/v5-meal-${colorScheme}.png`);
+    await app.screenshot(`.nsh/meal-${colorScheme}.png`);
     await app.press("task-sheet >> label:Close");
     await app.waitFor("task-sheet", { state: "gone" });
     await app.press("label:Assets");
@@ -46,7 +46,7 @@ test("V5 native record and asset details", async () => {
     await app.scroll("id:pane-assets", 360);
     await app.press("text:Wallet");
     await app.waitFor("id:native-assets-account");
-    await app.screenshot(`.nsh/v5-account-${colorScheme}.png`);
+    await app.screenshot(`.nsh/account-${colorScheme}.png`);
     await app.press("label:Back");
     await app.waitFor("id:extension-action-group-holdings >> text:Holdings");
     const holding = "id:extension-action-holding-0";
@@ -59,7 +59,7 @@ test("V5 native record and asset details", async () => {
     expect(app.layout(holding)!.y + row.height).toBeLessThan(dock.y);
     await app.press(holding);
     await app.waitFor("id:native-assets-holding");
-    await app.screenshot(`.nsh/v5-holding-${colorScheme}.png`);
+    await app.screenshot(`.nsh/holding-${colorScheme}.png`);
     await app.back();
     await app.press("label:Records");
     await app.waitFor("text:Bank → Wallet");

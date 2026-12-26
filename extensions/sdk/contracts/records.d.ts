@@ -32,7 +32,7 @@ export type RecordSummary =
     }
   | { type: "weight"; kg: number }
   | { type: "garmin"; summary: WearableDayInput }
-  | { type: "event"; owner: string; kind: RecordKind; value: EventValue }
+  | { type: "event"; owner: string; kind: Required<RecordKind>; value: EventValue }
   | { type: "draft"; status: DraftRecordStatus; record_count: number };
 export type RecordMoneyFilter = {
   account?: string;

@@ -1,7 +1,7 @@
 {
   "id": "events",
   "name": "日常追踪",
-  "version": "1.0.14",
+  "version": "1.0.15",
   "api": "4",
   "slots": [
     "today-cards",
@@ -50,7 +50,7 @@
     }
   ],
   "inputs": {
-    "events_days": 29
+    "events_days": 30
   },
   "routes": [
     {

@@ -12,7 +12,7 @@ async function reveal(app: App, selector: string, distance: number) {
 // NW_PREVIEW_ROUTE=assistant-extension nsh test --target linux tests/ui/assistant-extension-native.test.ts
 // Uses the real manifest check, pending card and atomic install receipt, with
 // synthetic owner input and no model request.
-test("V5 AI extension proposal and explicit install review", async () => {
+test("AI extension proposal and explicit install review", async () => {
   for (const colorScheme of ["light", "dark"] as const) {
     const app = await open("../..", {
       locale: "en-US",
@@ -24,7 +24,7 @@ test("V5 AI extension proposal and explicit install review", async () => {
       host: { params: { testMode: true } },
     });
     const snap = (name: string) =>
-      app.screenshot(`.nsh/v5-ai-extension-${colorScheme}-${name}.png`);
+      app.screenshot(`.nsh/ai-extension-${colorScheme}-${name}.png`);
     await app.waitFor("text:Event contribution probe");
     await app.waitFor("text:Review extension");
     await reveal(app, "text:Event contribution probe", -640);

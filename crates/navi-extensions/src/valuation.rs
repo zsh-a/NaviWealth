@@ -836,9 +836,7 @@ impl ValuationAction {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::{
-        Command, Effect, Inputs, Interaction, PageRequest, Permission, Query, QueryKind, Slot,
-    };
+    use crate::{Command, Inputs, PageRequest, Permission, Query};
     use serde_json::json;
 
     pub(crate) fn manifest() -> Manifest {
@@ -965,36 +963,20 @@ pub(crate) mod tests {
             offset: 0,
             limit: 16,
         };
-        let history = Effect::Query {
-            id: "rate".into(),
-            query: Query::HistoricalRates { page },
+        let history = Query::HistoricalRates { page };
+        let general_rates = Query::ValuationRates {
+            currency: "USD".into(),
+            period: HoldingPeriod::Month,
+            rates: page,
+            affected: page,
         };
-        let general_rates = Effect::Query {
-            id: "rate".into(),
-            query: Query::ValuationRates {
-                currency: "USD".into(),
-                period: HoldingPeriod::Month,
-                rates: page,
-                affected: page,
-            },
-        };
-        let archive = Effect::Query {
-            id: "archive".into(),
-            query: Query::ValuationChanges {
-                security: None,
-                page,
-            },
-        };
-        let event = Interaction::Action {
-            id: "tap".into(),
-            payload: None,
+        let archive = Query::ValuationChanges {
+            security: None,
+            page,
         };
         let grant = [Permission::ReadValuationRecords];
-        let result = Interaction::QueryResult {
-            id: "rate".into(),
-            query: QueryKind::HistoricalRates,
-            value: serde_json::to_value(historical_result()).unwrap(),
-        };
+        let result = historical_result();
+        result.check("2026-12-06").unwrap();
         for (scope, historical, exact_result, general) in [
             (
                 historical_feature("USD", "2026-11-21", "2026-12-05"),
@@ -1037,39 +1019,30 @@ pub(crate) mod tests {
                 ..Default::default()
             };
             assert_eq!(
-                history
-                    .check_context(&manifest, &grant, &inputs, None)
-                    .is_ok(),
+                history.check_context(&manifest, &grant, &inputs).is_ok(),
                 historical
             );
             assert_eq!(
                 general_rates
-                    .check_context(&manifest, &grant, &inputs, None)
+                    .check_context(&manifest, &grant, &inputs)
                     .is_ok(),
                 general
             );
             assert_eq!(
-                archive
-                    .check_context(&manifest, &grant, &inputs, None)
-                    .is_ok(),
+                archive.check_context(&manifest, &grant, &inputs).is_ok(),
                 general
             );
+            let target =
+                historical_rate_scope(&manifest, &inputs.scope, civil(&inputs.today).unwrap());
             assert_eq!(
-                result
-                    .check(&manifest, &grant, &inputs, Slot::ExtensionPage)
-                    .is_ok(),
+                target.is_some_and(|(currency, first, last)| {
+                    currency == result.currency
+                        && first.to_string() == result.from
+                        && last.to_string() == result.to
+                }),
                 exact_result
             );
-            assert!(
-                history
-                    .check_context(&manifest, &[], &inputs, None)
-                    .is_err()
-            );
-            assert!(
-                result
-                    .check(&manifest, &[], &inputs, Slot::ExtensionPage)
-                    .is_err()
-            );
+            assert!(history.check_context(&manifest, &[], &inputs).is_err());
             for (target, accepted) in [
                 (ValuationAction::RetryHistoricalRate {}, historical),
                 (
@@ -1111,25 +1084,12 @@ pub(crate) mod tests {
                     general,
                 ),
             ] {
-                let effect = Effect::Command {
-                    command: Command::ValuationAction { target },
-                };
+                let command = Command::ValuationAction { target };
                 assert_eq!(
-                    effect
-                        .check_context(&manifest, &grant, &inputs, Some(&event))
-                        .is_ok(),
+                    command.check_context(&manifest, &grant, &inputs).is_ok(),
                     accepted
                 );
-                assert!(
-                    effect
-                        .check_context(&manifest, &grant, &inputs, None)
-                        .is_err()
-                );
-                assert!(
-                    effect
-                        .check_context(&manifest, &[], &inputs, Some(&event))
-                        .is_err()
-                );
+                assert!(command.check_context(&manifest, &[], &inputs).is_err());
             }
         }
         assert!(
@@ -1250,25 +1210,6 @@ pub(crate) mod tests {
         result.check("2026-12-06").unwrap();
         let value = serde_json::to_value(&result).unwrap();
         assert!(serde_json::to_vec(&value).unwrap().len() < 64 * 1024);
-        let manifest = historical_manifest();
-        let result = Interaction::QueryResult {
-            id: "rates".into(),
-            query: QueryKind::HistoricalRates,
-            value,
-        };
-        let inputs = Inputs {
-            today: "2026-12-06".into(),
-            scope: historical_feature("USD", "2026-11-01", "2026-12-05"),
-            ..Default::default()
-        };
-        result
-            .check(
-                &manifest,
-                &[Permission::ReadValuationRecords],
-                &inputs,
-                Slot::ExtensionPage,
-            )
-            .unwrap();
     }
 
     #[test]
@@ -1420,37 +1361,23 @@ pub(crate) mod tests {
                 scope,
                 ..Default::default()
             };
-            let request = Effect::Query {
-                id: "price".into(),
-                query,
-            };
             assert_eq!(
-                request
-                    .check_context(manifest, grant, &inputs, None)
-                    .is_ok(),
+                query.check_context(manifest, grant, &inputs).is_ok(),
                 allowed,
-                "{request:?}"
+                "{query:?}"
             );
-            assert!(request.check_context(manifest, &[], &inputs, None).is_err());
+            assert!(query.check_context(manifest, &[], &inputs).is_err());
         }
-        for (security, allowed) in [("stock-1", true), ("stock-2", false)] {
-            let reply = Interaction::QueryResult {
-                id: "changes".into(),
-                query: QueryKind::ValuationChanges,
-                value: json!({"security":security,"page":{"offset":0,"limit":16,"total":0,"items":[]}}),
-            };
-            let inputs = Inputs {
-                today: "2026-12-06".into(),
-                scope: holding::feature("stock-1"),
-                ..Default::default()
-            };
-            assert_eq!(
-                reply
-                    .check(&prices, &holding_grant, &inputs, Slot::ExtensionPage)
-                    .is_ok(),
-                allowed
-            );
-        }
+        let inputs = Inputs {
+            today: "2026-12-06".into(),
+            scope: holding::feature("stock-1"),
+            ..Default::default()
+        };
+        assert!(
+            changes(Some("stock-2"))
+                .check_context(&prices, &holding_grant, &inputs)
+                .is_err()
+        );
         let act = |manifest: &Manifest, grant: &[Permission], scope, command: Command| {
             command
                 .check_context(

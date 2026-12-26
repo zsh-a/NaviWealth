@@ -88,7 +88,7 @@ pub enum Route {
     /// Native recovery for a semantic Records day entry.
     RecordsDay {
         day: Day,
-        filter: RecordsFocus,
+        filter: RecordFocus,
     },
     /// Exact-day native note editor opened by a Review extension.
     ReviewNoteDay(Day),
@@ -159,17 +159,7 @@ impl AssetDetail {
 
 pub use crate::app::Tab;
 
-/// The semantic day entry used by Today spending and Review calendars.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RecordsFocus {
-    All,
-    Transactions,
-    Meal,
-    Body,
-    Weight,
-    Garmin,
-    Event,
-}
+pub use navi_extensions::RecordFocus;
 
 #[derive(Clone, Copy, Default, PartialEq)]
 struct Chosen(Tab);
@@ -392,7 +382,7 @@ pub fn open_extension_page(
 /// Open the selected Records provider's declared day entry. Keep the narrow
 /// native day inspector only for dates outside its declared read window.
 /// This pushes over the invoking page; callers choose whether to switch tabs.
-pub fn open_records_day(day: Day, filter: RecordsFocus) {
+pub fn open_records_day(day: Day, filter: RecordFocus) {
     use crate::{extension_host as extensions, infrastructure::clock};
     use navi_extensions::{EntryPointKind, RouteParam};
     use std::collections::BTreeMap;
@@ -406,8 +396,10 @@ pub fn open_records_day(day: Day, filter: RecordsFocus) {
             .records
             .as_ref()
             .is_some_and(|spec| {
-                let today = clock::today();
-                spec.day_index && (today.plus_days(1 - i32::from(spec.days))..=today).contains(&day)
+                spec.day_index
+                    && navi_extensions::Scope::Page
+                        .read_window(clock::today().0, spec.days)
+                        .is_some_and(|range| range.contains(&day.0))
             })
     });
     if in_window {
@@ -417,13 +409,13 @@ pub fn open_records_day(day: Day, filter: RecordsFocus) {
                 "filter".into(),
                 RouteParam::Text(
                     match filter {
-                        RecordsFocus::All => "all",
-                        RecordsFocus::Transactions => "transaction",
-                        RecordsFocus::Meal => "meal",
-                        RecordsFocus::Body => "body",
-                        RecordsFocus::Weight => "weight",
-                        RecordsFocus::Garmin => "garmin",
-                        RecordsFocus::Event => "event",
+                        RecordFocus::All => "all",
+                        RecordFocus::Transaction => "transaction",
+                        RecordFocus::Meal => "meal",
+                        RecordFocus::Body => "body",
+                        RecordFocus::Weight => "weight",
+                        RecordFocus::Garmin => "garmin",
+                        RecordFocus::Event => "event",
                     }
                     .into(),
                 ),
@@ -462,8 +454,9 @@ pub(crate) fn open_wearable_day(day: Day) {
                     .health
                     .as_ref()
                     .is_some_and(|spec| {
-                        let today = clock::today();
-                        (today.plus_days(1 - i32::from(spec.days))..=today).contains(&day)
+                        navi_extensions::Scope::Page
+                            .read_window(clock::today().0, spec.days)
+                            .is_some_and(|range| range.contains(&day.0))
                     })
             });
         if in_window

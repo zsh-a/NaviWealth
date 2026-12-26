@@ -1,6 +1,6 @@
 //! Default Review provider: unknown intake, dated notes and native write recovery.
 //! Period selection, comparison navigation and detailed body/finance views are
-//! covered by extension_review_overview rather than the retired native strip.
+//! covered by extension_review_overview.
 use crate::common;
 use common::*;
 fn ready(app: &mut Headless, selector: &str) -> Result<(), String> {

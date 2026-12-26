@@ -1,8 +1,7 @@
 import { Design, DesignNotices, DesignSurface, DesignTitle } from "naviwealth/native";
-import { computed, fontScale, platform, signal, Text, View, windowSize } from "nsh";
+import { computed, fontScale, signal, Text, View, windowSize } from "nsh";
 import type { JSX } from "nsh/types";
 import type { PageTab } from "../contracts/scope";
-import type { GlassRole, Palette } from "../palette";
 import { duration } from "./motion";
 import {
   type Children,
@@ -14,21 +13,9 @@ import {
   toneColor,
 } from "./primitives";
 
-/** The material belongs on the sticky view, not a child that scrolls under it. */
-export function glassStyle(p: Palette, role: GlassRole) {
-  if (platform.os === "android" && Number(platform.version) < 31) {
-    if (role === "header" || role === "pinned" || role === "date") {
-      return { backgroundColor: p.canvas };
-    }
-  }
-  // Independently installed Store panels also run on the first API 4 hosts.
-  return p.glass?.[role] ?? { backgroundColor: p.group };
-}
-
-/** True once content passes under the tab's pinned header. Older hosts have
- * no such signal, so their header keeps one finish throughout. */
+/** True once content passes under the tab's pinned header. */
 export function useReading(tab?: PageTab) {
-  if (!tab || typeof Design.reading !== "function") {
+  if (!tab) {
     return () => false;
   }
   const current = computed(async () => Design.reading(tab));
@@ -42,7 +29,7 @@ export function PinnedEdge(props: { visible: boolean }) {
     <View
       accessibilityElementsHidden
       style={{
-        ...p().glass?.pinnedEdge,
+        ...p().glass.pinnedEdge,
         pointerEvents: "none",
         position: "absolute",
         top: "100%",
@@ -97,7 +84,7 @@ export function FocusBand(props: Children & { gap?: number; testID?: string }) {
         paddingVertical: 16,
         gap: props.gap ?? 10,
         borderRadius: p().cardRadius,
-        ...glassStyle(p(), "focus"),
+        ...p().glass.focus,
       }}
     >
       {props.children}
@@ -136,7 +123,7 @@ export function Screen(
           position: props.pinTitle ? "sticky" : "relative",
           top: 0,
           zIndex: 2,
-          ...glassStyle(p(), reading() ? "pinned" : "header"),
+          ...p().glass[reading() ? "pinned" : "header"],
           transitionProperty: "background-color",
           transitionDuration: duration("control"),
           marginHorizontal: -p().gutter,
@@ -165,14 +152,14 @@ export function Screen(
               alignItems: "center",
               gap: 2,
               borderRadius: 999,
-              ...glassStyle(p(), "toolbar"),
+              ...p().glass.toolbar,
             }}
           >
             {props.actions}
           </View>
         )}
       </View>
-      {props.notices !== "none" && <DesignNotices today={false} />}
+      {props.notices !== "none" && <DesignNotices />}
       <View style={{ gap: 24, paddingTop: 12 }}>{props.children}</View>
     </View>
   );
@@ -244,7 +231,7 @@ export function SettingsGroup(props: Children & { title?: string }) {
       )}
       <View
         style={{
-          ...glassStyle(p(), "content"),
+          ...p().glass.content,
           marginHorizontal: -8,
           paddingHorizontal: 12,
           paddingVertical: 4,

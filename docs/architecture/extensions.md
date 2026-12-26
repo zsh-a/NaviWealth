@@ -19,6 +19,8 @@ named components and runs only for an approved revision from the local database.
 4. The shell retains navigation, Back, safe areas and native overlays. A toolbar action goes to the mounted frame as revisioned input. A native editor borrows the invoking page's scope and releases it on dismissal.
 5. The [query queue](data.md#query-runtime) checks each caller's authority at entry and delivery. A visible owner interaction is required for a command. Revalidate the object, installed revision, lease and grants before acting.
 
+A provider registers the parent, scope, contribution kind and optional Review selection once. The [host](../../apps/nsh-client/src/extension_host/bridge/native_pages.rs) resolves contributors and action eligibility from that mount. Each contributor uses its own grants. Unmounting ends both observation and action access.
+
 A contribution stays mounted behind a sheet or an inactive tab. The host disables its native controls and hides them from accessibility until the surface is active again. Removing the owner or its grants invalidates the mount. During a period switch, a retained result is for display only: use the exact current result to start a reading or ask about a period.
 
 The exact signed modules shipped in this APK have the access required for the four tabs, valuation maintenance and statement parsing. The owner can disable or replace them. A matching extension ID does not confer this access on replacement code. Each extension can store private data and offer owner-triggered actions for its own declared event kinds without an extra grant.
@@ -28,6 +30,12 @@ The [host](../../apps/nsh-client/src/extension_host/access.rs) groups declared s
 An unavailable alternative falls back to an authorized canonical provider. If none is available, offer installation or permission review and resume the intended route after approval. The shell has a narrow inspector for dates outside the Records window, not a second copy of each business page.
 
 ## Choosing a capability
+
+The SDK sends typed [queries](../../crates/navi-extensions/src/effects/query.rs) for reads and [commands](../../crates/navi-extensions/src/effects/command.rs) for owner actions. Check both against the manifest, current grants and invocation scope. [Contract tests](../../tool/tests/test_contracts.py) compare SDK query results with the host’s serialized Rust types.
+
+For a [rolling read window](../../crates/navi-extensions/src/io.rs), `N` means `N` calendar days **including today**. A grant of one day covers today alone. Review intersects that window with the selected dates; an empty intersection grants no dates. The same boundary applies to snapshots, individual records, query results and provider shares. A detail scope still limits access to the selected object.
+
+Pages, published facts and Agent tools share [one input builder](../../apps/nsh-client/src/extension_host/inputs/mod.rs). It resolves dependency grants before exposing any rows. An unavailable provider suspends the request. Numeric transaction rows outside JavaScript’s exact integer range are omitted; money returned as decimal strings keeps its full precision.
 
 The installer and extension details use the same [capability groups](../../apps/nsh-client/src/features/extensions/ui/manager/permissions.rs). Show a combined device prompt only for the matching pair: integration and health writes, or Bluetooth and measurement drafts.
 

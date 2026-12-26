@@ -438,16 +438,12 @@ fn photos_are_staged_locally_without_a_model_and_can_be_removed() -> Result<(), 
     app.press_ready("label:Personal Agent")?;
     app.wait_for("label:Remove photo")?;
     app.press_ready("label:Remove photo")?;
+    app.wait_for_gone("label:Remove photo", GONE)?;
     assert!(network.requests().is_empty());
     app.press_ready("label:Add to conversation")?;
     app.wait_for("text:Import statement")?;
     assert!(!app.shows("text:Favorite meals"));
-    for removed in ["Meal by hand", "Transaction by hand", "Weight by hand"] {
-        assert!(
-            !app.shows(removed),
-            "V5 has no manual entry forms: {removed}"
-        );
-    }
+    app.wait_for("text:Add photos")?;
     Ok(())
 }
 

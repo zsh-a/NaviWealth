@@ -1,6 +1,6 @@
 //! Grant-scoped projection of the same saved records and pending drafts as the
 //! native timeline. The native repositories retain all write authority.
-use std::{collections::BTreeMap, sync::Arc};
+use std::sync::Arc;
 
 use crate::extension_host::queries::query_runtime::Cancellation;
 mod index;
@@ -10,8 +10,8 @@ use crate::{
     extension_host as extensions,
     features::{
         capture::{model::Status, workflow as capture},
-        finance::ledger as finance,
-        health::{meals, wearable, weights},
+        health::wearable,
+        records::record_projection::ConfirmedRecords,
     },
     i18n::s,
     infrastructure::clock,
@@ -50,7 +50,8 @@ struct DraftIndex {
 /// part of this capability. Changes to quotes/trades can change transaction UI.
 #[derive(Clone, PartialEq)]
 pub(in crate::extension_host) struct RecordSnapshot {
-    sources: RecordSources,
+    sources: ConfirmedRecords,
+    drafts: Vec<DraftIndex>,
     money: Option<Box<navi_extensions::RecordMoneyFilter>>,
     dining_revision: Option<u64>,
     cache: ProjectionCache,
@@ -109,16 +110,6 @@ impl GarminIndex {
             earlier,
         }
     }
-}
-
-#[derive(Clone, Default, PartialEq)]
-struct RecordSources {
-    transactions: Option<Arc<Vec<Transaction>>>,
-    meals: Option<Arc<Vec<Meal>>>,
-    weights: Option<Arc<Vec<Weight>>>,
-    garmin: Option<Arc<BTreeMap<Day, WearableDay>>>,
-    events: Option<extensions::storage::events::VisibleEvents>,
-    drafts: Vec<DraftIndex>,
 }
 
 /// Borrow full domain records while selecting a page. Only selected rows are
@@ -401,14 +392,9 @@ impl NativeRecord<'_> {
 }
 
 fn authorized_window(manifest: &Manifest, scope: &Scope, today: Day) -> Option<(Day, Day)> {
-    let spec = manifest.inputs.records.as_ref()?;
-    let mut first = today.plus_days(1 - i32::from(spec.days));
-    let mut last = today;
-    if let Scope::Review { from, to } = scope {
-        first = first.max(from.parse::<Day>().ok()?);
-        last = last.min(to.parse::<Day>().ok()?);
-    }
-    Some((first, last))
+    let days = manifest.inputs.records.as_ref()?.days;
+    let range = scope.read_window(today.0, days)?;
+    Some((Day(*range.start()), Day(*range.end())))
 }
 
 /// Keep file keys native. Resolve the live target and authorization on every mount.
@@ -468,31 +454,25 @@ pub(super) fn snapshot_for(
         _ => return None,
     };
     let has = |kind| spec.kinds.contains(&kind) && requested.contains(&kind);
-    let sources = RecordSources {
-        transactions: has(RecordType::Transaction).then(finance::transactions_snapshot),
-        meals: has(RecordType::Meal).then(meals::snapshot),
-        weights: has(RecordType::Weight).then(weights::snapshot),
-        garmin: has(RecordType::Garmin).then(wearable::snapshot),
-        events: has(RecordType::Event).then(extensions::storage::events::visible_snapshot),
-        drafts: if has(RecordType::Draft) {
-            capture::project(|drafts| {
-                drafts
-                    .iter()
-                    .filter_map(|draft| {
-                        let day = clock::day_of(draft.created_at_ms);
-                        (first..=last).contains(&day).then(|| DraftIndex {
-                            id: draft.id.clone(),
-                            day,
-                            at_ms: draft.created_at_ms,
-                            status: draft.status,
-                            count: draft.records.len() as u32,
-                        })
+    let sources = ConfirmedRecords::capture(has);
+    let drafts = if has(RecordType::Draft) {
+        capture::project(|drafts| {
+            drafts
+                .iter()
+                .filter_map(|draft| {
+                    let day = clock::day_of(draft.created_at_ms);
+                    (first..=last).contains(&day).then(|| DraftIndex {
+                        id: draft.id.clone(),
+                        day,
+                        at_ms: draft.created_at_ms,
+                        status: draft.status,
+                        count: draft.records.len() as u32,
                     })
-                    .collect()
-            })
-        } else {
-            Vec::new()
-        },
+                })
+                .collect()
+        })
+    } else {
+        Vec::new()
     };
     let money = match query {
         Query::Records { money, .. } | Query::RecordDays { money, .. } => money.clone(),
@@ -504,6 +484,7 @@ pub(super) fn snapshot_for(
         && matches!(query, Query::Records { search: None, .. });
     Some(RecordSnapshot {
         sources,
+        drafts,
         money,
         dining_revision: joint.then(crate::features::dining::revision),
         cache: nsh_core::prelude::global::<ProjectionCache>().get_untracked(),
@@ -608,7 +589,7 @@ impl RecordSnapshot {
             RecordType::Weight => self.sources.weights.clone().map(IndexSource::Weights),
             RecordType::Garmin => self.sources.garmin.clone().map(IndexSource::Garmin),
             RecordType::Event => self.sources.events.clone().map(IndexSource::Events),
-            RecordType::Draft => Some(IndexSource::Drafts(self.sources.drafts.clone())),
+            RecordType::Draft => Some(IndexSource::Drafts(self.drafts.clone())),
         };
         source
             .map(|source| {
@@ -1014,6 +995,10 @@ pub(super) async fn native_query(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::features::{
+        finance::ledger as finance,
+        health::{meals, weights},
+    };
     use navi_extensions::Scope;
     use navi_finance::{
         account::{Account, AccountKind},
@@ -1173,13 +1158,13 @@ mod tests {
             },
         };
         let snap = snapshot_for(&manifest, &Scope::Page, &query).unwrap();
-        assert!(snap.sources.drafts.is_empty());
+        assert!(snap.drafts.is_empty());
         let drafts_only = snapshot_for(&manifest, &Scope::Page, &pending).unwrap();
         assert!(drafts_only.sources.transactions.is_none());
         assert!(drafts_only.sources.meals.is_none());
         assert!(drafts_only.sources.weights.is_none());
         assert!(drafts_only.sources.garmin.is_none());
-        assert_eq!(drafts_only.sources.drafts.len(), 2);
+        assert_eq!(drafts_only.drafts.len(), 2);
         let repeated = snapshot_for(&manifest, &Scope::Page, &query).unwrap();
         assert!(Arc::ptr_eq(
             snap.sources.transactions.as_ref().unwrap(),
@@ -1532,7 +1517,8 @@ mod tests {
         let snapshot = RecordSnapshot {
             money: None,
             dining_revision: None,
-            sources: RecordSources {
+            drafts: Vec::new(),
+            sources: ConfirmedRecords {
                 transactions: Some(rows.clone()),
                 ..Default::default()
             },

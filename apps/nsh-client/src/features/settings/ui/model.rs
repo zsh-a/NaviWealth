@@ -12,8 +12,8 @@ use nsh_core::{
 use crate::{
     features::{
         models::{
+            calls,
             profile::{AccountError, ModelAccount, Provider},
-            vision,
         },
         settings::{
             preferences as settings,
@@ -403,16 +403,16 @@ pub fn model_editor(mode: nav::ModelEditor) -> NavPage {
         }
         test.set(Test::Testing);
         running.replace(Some(spawn(async move {
-            let result = vision::check_model(account.clone()).await;
+            let result = calls::check_model(account.clone()).await;
             if untracked(draft) != account {
                 return;
             }
             test.set(match result {
-                Ok(vision::ModelCheck::Verified(seconds)) => {
+                Ok(calls::ModelCheck::Verified(seconds)) => {
                     crate::ui::haptics::outcome(true);
                     Test::Passed(s().model_verified(seconds))
                 }
-                Ok(vision::ModelCheck::Different(actual)) => {
+                Ok(calls::ModelCheck::Different(actual)) => {
                     let requested = account.model.trim();
                     Test::Unverified(if s().lang == Lang::Zh {
                         format!("工具调用正常，但请求的是 {requested}，服务返回了 {actual}。请确认是否为模型别名。")
@@ -420,7 +420,7 @@ pub fn model_editor(mode: nav::ModelEditor) -> NavPage {
                         format!("Tool call succeeded, but you requested {requested} and the service returned {actual}. Check whether this is an alias.")
                     })
                 }
-                Ok(vision::ModelCheck::Unreported) => Test::Unverified(copy(
+                Ok(calls::ModelCheck::Unreported) => Test::Unverified(copy(
                     "Tool call succeeded. No model ID was available to verify.",
                     "工具调用正常，但未获取到模型 ID，无法核实实际使用的模型。",
                 ).into()),
@@ -756,7 +756,7 @@ fn model_picker(
         }
         message.set(copy("Loading models…", "正在获取模型…").into());
         let query = async move {
-            let result = vision::list_models(account.clone()).await;
+            let result = calls::list_models(account.clone()).await;
             if untracked(draft) != account {
                 return;
             }

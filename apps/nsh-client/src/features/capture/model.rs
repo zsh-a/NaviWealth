@@ -839,7 +839,7 @@ pub fn parse_records(value: &Value) -> Result<Vec<Record>, &'static str> {
             }
             Some("note") => {
                 let text = item["note"].as_str().ok_or(GENERIC)?.trim();
-                if !crate::features::review::notes::valid_note(text) {
+                if !crate::features::review::notes::valid(text) {
                     return Err(GENERIC);
                 }
                 Record::Note {

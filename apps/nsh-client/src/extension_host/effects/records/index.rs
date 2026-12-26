@@ -12,6 +12,7 @@ use super::{
     Cancellation, Day, DraftIndex, Lang, Meal, NativeRecord, RecordDay, RecordRef, RecordType,
     TimeZone, Transaction, WearableDay, Weight, extensions, project_day,
 };
+use crate::features::finance::ledger as finance;
 
 const BASE_LIMIT: usize = 18;
 const MATCH_LIMIT: usize = 6;
@@ -136,10 +137,9 @@ impl KindIndex {
         if key.window.0 <= key.window.1 {
             match &source {
                 Source::Transactions(rows) => {
-                    let start = rows.partition_point(|row| row.at.date() < key.window.0.0);
-                    let end = rows.partition_point(|row| row.at.date() <= key.window.1.0);
-                    for (i, row) in rows[start..end].iter().enumerate() {
-                        add(Locator::Position(start + i), NativeRecord::Transaction(row))?;
+                    let range = finance::transaction_range(rows, key.window.0.0, key.window.1.0);
+                    for i in range {
+                        add(Locator::Position(i), NativeRecord::Transaction(&rows[i]))?;
                     }
                 }
                 Source::Meals(rows) => {

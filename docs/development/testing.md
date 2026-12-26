@@ -49,6 +49,12 @@ For a local mixed UI pass, run `./tool/check.sh --changed-ui` for local changes 
 Shared UI and application changes select the full mixed set, one file per NSH process. Keep the full mixed job for release coverage. The client TypeScript check
 includes every extension source tree and SDK declarations.
 
+For rendered Linux flows, use `./tool/check.sh --plan` to see the [fixture and starting route](../../tool/ci/check.py) required by each changed test. The Agent tasks flow runs against a [loopback fixture](../../apps/nsh-client/tests/fixtures/assistant-sse.py) on a temporary port. From `apps/nsh-client/`:
+
+```sh
+python3 tests/fixtures/assistant-sse.py nsh test --target linux tests/ui/assistant-tasks-native.test.ts
+```
+
 ## Android interaction checks
 
 Follow [setup](setup.md#nsh-android-debugging-from-wsl2-emulator-on-windows) and run a single mixed file from `apps/nsh-client/`. Check state after the interaction as well as the visual result.
@@ -99,19 +105,7 @@ The parser retains only numeric samples from the verbose stream. Each sample rep
 refresh rate and p95 stage times in milliseconds. Idle periods can reduce FPS. Compare like
 interactions; these samples are separate from Android’s frame counters above.
 
-### Navigation reference on the Android emulator
-
-On 2026-12-19, the API 36 x86_64 emulator ran the NSH 0.10.1 development host with Today 1.0.15, Records 1.0.21 and Review 1.0.12. Each appearance started a new test session in light mode, Chinese, motion enabled, with one synthetic lunch per day for 96 days ending 2026-12-05. The host was already running. Use `--package com.longbridge.nsh.host` without `--cold-start` while this fixture is open.
-
-Each cell reports frame p95 in milliseconds and janky frames / rendered frames for one pass.
-
-| Effect | First circuit | Warm circuit | Records scroll | Review period | Final PSS (MiB) |
-|---|---:|---:|---:|---:|---:|
-| Simple | 250 · 91/95 | 117 · 115/117 | 121 · 48/49 | 300 · 23/24 | 174.9 |
-| Frosted | 400 · 77/77 | 133 · 108/109 | 150 · 41/41 | 250 · 23/24 | 182.0 |
-| Liquid | 250 · 82/82 | 150 · 99/99 | 300 · 30/30 | 200 · 24/24 | 178.2 |
-
-Android marked at least 95% of frames janky in every scenario. In a separate warm Liquid memory run the highest of 43 samples was 183,223 KiB, and scroll p95 was 121 ms instead of 300 ms. That variation makes this a useful stress case but a poor basis for ranking effects. Repeat Records scrolling on a physical phone before changing defaults.
+The [2026-12-19 emulator measurements](https://github.com/zsh-a/NaviWealth/blob/61d2804f93513e3b17dfa129226b8f4be1801e5c/docs/development/testing.md#navigation-reference-on-the-android-emulator) recorded at least 95% janky frames in every scenario on NSH 0.10.1. Scroll p95 varied from 121 to 300 ms in warm Liquid runs. Measure the current build on a physical phone before ranking effects or changing defaults.
 
 ## How CI selects jobs
 

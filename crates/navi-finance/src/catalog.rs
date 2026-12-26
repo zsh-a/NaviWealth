@@ -6,7 +6,6 @@ use std::{
     io::{Read, Write},
 };
 
-pub const BINDING_TABLES: &[&str] = &["finance_security_bindings"];
 pub const MAX_BYTES: usize = 32 * 1024 * 1024;
 pub const MAX_DOWNLOAD: usize = 8 * 1024 * 1024;
 #[derive(Debug, thiserror::Error)]

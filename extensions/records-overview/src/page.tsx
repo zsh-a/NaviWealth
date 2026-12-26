@@ -11,7 +11,6 @@ import {
   Action,
   DesignIcon,
   DesignText,
-  glassStyle,
   IconAction,
   Note,
   palette,
@@ -481,11 +480,10 @@ function Timeline(props: {
           zIndex: 3,
           paddingVertical: 4,
           // The pinned filters and day navigation can cross a full-width photo.
-          // Older hosts report no scroll state, so the filters stay covered there.
-          ...(focus || !p().glass?.pinned
-            ? glassStyle(p(), "date")
+          ...(focus
+            ? p().glass.date
             : reading()
-              ? glassStyle(p(), "pinned")
+              ? p().glass.pinned
               : { backgroundColor: "transparent" }),
           marginHorizontal: -p().gutter,
           paddingHorizontal: p().gutter,

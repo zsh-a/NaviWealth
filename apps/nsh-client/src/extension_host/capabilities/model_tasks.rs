@@ -11,7 +11,7 @@ use crate::{
     features::{
         assistant,
         extensions::extension_proposal::ExtensionReceipt,
-        models::{profile::ModelAccount, vision},
+        models::{calls, profile::ModelAccount},
         settings::preferences as settings,
     },
     i18n::catalog::copy,
@@ -110,7 +110,7 @@ pub(in crate::extension_host) async fn request(
             let target = account.fingerprint();
             let configured_model = account.model.trim().to_owned();
             crate::extension_host::audit(&source.id, "model-task-requested");
-            let response = vision::run_model_task(account, request)
+            let response = calls::complete(account, request, "assistant.model_task")
                 .await
                 .map_err(|_| {
                     Failure::Failed(

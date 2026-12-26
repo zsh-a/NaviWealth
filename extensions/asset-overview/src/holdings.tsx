@@ -4,7 +4,6 @@ import type { NaviExtension } from "naviwealth-sdk/types";
 import {
   ContinuousList,
   DesignText,
-  glassStyle,
   Hairline,
   palette,
   pressed,
@@ -312,7 +311,7 @@ export function Holdings(props: {
             position: "sticky",
             top: props.stickyTop,
             zIndex: 2,
-            ...glassStyle(p(), "pinned"),
+            ...p().glass.pinned,
             flexDirection: "row",
             alignItems: "center",
             gap: 6,

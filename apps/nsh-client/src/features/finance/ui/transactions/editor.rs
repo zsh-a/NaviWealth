@@ -92,7 +92,11 @@ fn editor(
     open: Signal<Option<String>>,
     edit_trade: Signal<Option<navi_finance::holdings::Trade>>,
 ) -> impl IntoElement {
-    let Some(existing) = finance::transactions().into_iter().find(|t| t.id == id) else {
+    let Some(existing) = finance::transactions_snapshot()
+        .iter()
+        .find(|t| t.id == id)
+        .cloned()
+    else {
         open.set(None);
         return view().into_element();
     };

@@ -636,7 +636,7 @@ function Summary(props: Props) {
     const balance = useQuery<NaviExtension.AccountDetailResult>(
       props.extension,
       () => props.scope,
-      () => ({ type: "account-detail", id, transactions: one, checks: one }),
+      () => ({ type: "account-detail", id, period: "month", transactions: one, checks: one }),
       () =>
         props.active !== false &&
         props.granted.includes("read-portfolio") &&

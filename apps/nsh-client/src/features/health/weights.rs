@@ -134,11 +134,6 @@ pub(crate) fn has_any_data() -> bool {
     weights().with(|w| !w.0.is_empty())
 }
 
-/// Every entry in day order (tracked).
-pub fn all() -> Vec<Weight> {
-    (*snapshot()).clone()
-}
-
 /// The entries of the `days` days ending on `day` (tracked).
 pub fn window(day: Day, days: i32) -> Vec<Weight> {
     if days <= 0 {

@@ -71,7 +71,7 @@ impl Summary {
                 Some(&PriceSources::current()),
             )?
         } else {
-            let weights = weights::all();
+            let weights = weights::snapshot();
             let bounds = wearable::coverage_bounds();
             let observations = wearable::snapshot();
             let measured = |day| observations.get(&day).cloned();

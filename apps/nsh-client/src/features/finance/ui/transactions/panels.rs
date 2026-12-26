@@ -145,8 +145,8 @@ pub(crate) fn purpose_field(purpose: Signal<AccountPurpose>) -> impl IntoElement
 
 /// Expense or income categories in the own account's currency.
 pub(super) fn category_panel(form: Form, panel: Signal<Panel>) -> View {
-    let categories: Vec<_> = finance::accounts()
-        .into_iter()
+    let categories: Vec<_> = finance::accounts_snapshot()
+        .iter()
         .filter(|a| {
             a.kind()
                 == if form.kind.get() == Kind::Income {

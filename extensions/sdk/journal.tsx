@@ -2,7 +2,7 @@ import type { JSX } from "nsh";
 import { View } from "nsh";
 import { tr } from "./copy";
 import type { NaviExtension } from "./index";
-import { ActionRow, DesignIcon, DesignText, glassStyle, palette } from "./ui";
+import { ActionRow, DesignIcon, DesignText, palette } from "./ui";
 
 export { JournalRow, useJournalActions } from "./journal/row";
 
@@ -44,7 +44,7 @@ export function PendingWork(props: {
     <If when={total() > 0}>
       <View
         style={{
-          ...glassStyle(p(), "pending"),
+          ...p().glass.pending,
           marginHorizontal: -8,
           paddingHorizontal: 12,
           paddingVertical: onlyReceipts() ? 6 : 12,

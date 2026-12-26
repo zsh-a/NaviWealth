@@ -113,7 +113,7 @@ pub(in crate::extension_host) fn command(
             {
                 return Err("no measured records on that day in the selected period".into());
             }
-            nav::open_records_day(parsed, nav::RecordsFocus::All);
+            nav::open_records_day(parsed, nav::RecordFocus::All);
             Ok(())
         }
         Command::OpenReviewFinance { selection, target } => {
@@ -124,7 +124,7 @@ pub(in crate::extension_host) fn command(
                 ReviewFinanceTarget::SpendingDay { day } => {
                     nav::open_records_day(
                         day.parse().map_err(|_| "invalid spending day")?,
-                        nav::RecordsFocus::Transactions,
+                        nav::RecordFocus::Transaction,
                     );
                 }
                 ReviewFinanceTarget::Budget => {

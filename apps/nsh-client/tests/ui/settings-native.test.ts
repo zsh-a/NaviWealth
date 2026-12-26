@@ -20,7 +20,7 @@ test("Unified native settings and connection details", async () => {
       network: {},
       host: { params: { testMode: true } },
     });
-    const snap = (name: string) => app.screenshot(`.nsh/v5-settings-${colorScheme}-${name}.png`);
+    const snap = (name: string) => app.screenshot(`.nsh/settings-${colorScheme}-${name}.png`);
     await app.waitFor("label:Settings");
     await app.press("label:Settings");
     await app.waitFor("id:settings-index");

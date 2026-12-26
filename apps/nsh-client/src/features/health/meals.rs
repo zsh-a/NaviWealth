@@ -258,11 +258,6 @@ pub(crate) fn snapshot() -> Arc<Vec<Meal>> {
     meals().with(|meals| meals.rows.clone())
 }
 
-/// Every kept meal (tracked), for previews and tests.
-pub fn all() -> Vec<Meal> {
-    (*snapshot()).clone()
-}
-
 static NEXT: AtomicU64 = AtomicU64::new(0);
 
 /// A new meal id, unique on this device.

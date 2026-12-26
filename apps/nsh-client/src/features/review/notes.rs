@@ -12,8 +12,6 @@ use crate::infrastructure::{
 };
 use navi_health::meal::Day;
 
-pub use self::{MAX_NOTE_CHARS as MAX_CHARS, valid_note as valid};
-
 #[derive(Clone, Default, PartialEq)]
 struct Notes(Vec<(Day, String)>);
 
@@ -181,11 +179,9 @@ pub(crate) fn publish_saved(day: Day, text: String) {
 }
 
 /// One personal review entry per local day, kept as a single line.
-pub const MAX_NOTE_CHARS: usize = 280;
-pub fn valid_note(text: &str) -> bool {
-    !text.trim().is_empty()
-        && text.chars().count() <= MAX_NOTE_CHARS
-        && !text.contains(['\n', '\r'])
+pub const MAX_CHARS: usize = 280;
+pub fn valid(text: &str) -> bool {
+    !text.trim().is_empty() && text.chars().count() <= MAX_CHARS && !text.contains(['\n', '\r'])
 }
 
 #[cfg(test)]

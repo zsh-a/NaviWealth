@@ -27,7 +27,7 @@ fn native(registry: &mut Registry) {
     registry
         .assets(assets!())
         .register::<App>()
-        .register::<crate::features::extensions::ui::extension_surfaces::NativeContribution>()
+        .register::<crate::features::extensions::ui::extension_surfaces::NativeToday>()
         .register::<crate::features::extensions::ui::extension_surfaces::RecordPhoto>()
         .register::<crate::features::extensions::ui::extension_surfaces::EventAction>()
         .register::<ui::design::DesignTitle>()
@@ -59,7 +59,7 @@ pub fn disable_live_market_data() {
 /// Route bounded model requests through the supplied NSH network (headless fixtures).
 #[doc(hidden)]
 pub fn use_host_model_transport() {
-    crate::features::models::vision::use_host_model_transport();
+    crate::features::models::calls::use_host_model_transport();
 }
 
 /// Route fixed public-search requests through the supplied NSH test network.

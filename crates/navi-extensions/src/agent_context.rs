@@ -121,7 +121,7 @@ impl AgentContext {
         match self.kind {
             AgentContextKind::TodaySummary => json!({"period":"today"}),
             AgentContextKind::Spending => {
-                json!({"preceding_days":manifest.inputs.transactions_days})
+                json!({"days_including_today":manifest.inputs.transactions_days})
             }
             AgentContextKind::Health => {
                 json!({"health":manifest.inputs.health,"max_query_days":31})
@@ -202,6 +202,10 @@ mod tests {
             scope: Scope::Page,
             ..Default::default()
         };
+        assert_eq!(
+            context.domain_bounds(&manifest),
+            json!({"days_including_today":7})
+        );
         let args = json!({"from":"2026-12-02","to":"2026-12-08"});
         let query = context.query(&args).unwrap();
         assert!(
@@ -210,7 +214,7 @@ mod tests {
                 .is_ok()
         );
         let too_old = context
-            .query(&json!({"from":"2026-11-01","to":"2026-12-08"}))
+            .query(&json!({"from":"2026-12-01","to":"2026-12-08"}))
             .unwrap();
         assert!(
             too_old

@@ -1,6 +1,6 @@
 import { displayAmount } from "naviwealth-sdk/money";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import { DesignText, glassStyle, palette } from "naviwealth-sdk/ui";
+import { DesignText, palette } from "naviwealth-sdk/ui";
 import { computed, fontScale, View } from "nsh";
 import { tr } from "./i18n";
 import { dateLabel } from "./presentation";
@@ -48,7 +48,7 @@ export function DateBand(props: {
     <View
       testID={`extension-timeline-day-${props.day.day}`}
       style={{
-        ...(props.focused ? glassStyle(p(), "date") : {}),
+        ...(props.focused ? p().glass.date : {}),
         paddingHorizontal: p().gutter,
       }}
     >

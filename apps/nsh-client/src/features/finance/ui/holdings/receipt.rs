@@ -44,7 +44,7 @@ pub(crate) fn trade_receipt(
     close: impl Fn() + Copy + 'static,
     edit: impl Fn(holdings::Trade) + Copy + 'static,
 ) -> AnyElement {
-    let book = finance::holdings();
+    let book = finance::holdings_snapshot();
     let Some(t) = book.trades.iter().find(|t| t.id == id).cloned() else {
         return view().into_element();
     };

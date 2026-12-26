@@ -71,7 +71,7 @@ Use exact SemVer for `manifest.version` (up to 40 bytes; each release component 
 
 Generated `.nshpkg` files and `roots.json` live in [`crates/navi-extensions/examples/`](../crates/navi-extensions/examples/)—do not edit them by hand. Freshness checks compare verified compiled source and manifest so unchanged revisions keep identical bytes and public roots; any published behavior change requires a version bump. Private signing keys are ephemeral and never committed.
 
-New installers use NSH 0.11 compression. When publishing a newly signed Store version, set its `min_app_version` in [Store metadata](store-metadata.json) to no earlier than the first NaviWealth release with NSH 0.11. Existing uncompressed versions keep their original minimum.
+Set `min_app_version` in [Store metadata](store-metadata.json) to the first release that supports both the package format and every host capability the module uses. Rebuild and sign a new package version after changing a bundled SDK dependency.
 
 ### Standalone authoring & live desktop preview (`extension-dev.mjs`)
 

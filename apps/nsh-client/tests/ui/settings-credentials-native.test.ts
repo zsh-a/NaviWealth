@@ -9,7 +9,7 @@ async function reveal(app: App, selector: string, distance: number) {
   }
 }
 
-test("V5 model and backup credential decisions", async () => {
+test("model and backup credential decisions", async () => {
   for (const colorScheme of ["light", "dark"] as const) {
     const app = await open("../..", {
       locale: "en-US",
@@ -20,7 +20,7 @@ test("V5 model and backup credential decisions", async () => {
       network: {},
       host: { params: { testMode: true } },
     });
-    const snap = (name: string) => app.screenshot(`.nsh/v5-credentials-${colorScheme}-${name}.png`);
+    const snap = (name: string) => app.screenshot(`.nsh/credentials-${colorScheme}-${name}.png`);
     await app.press("label:Settings");
     await app.press("label:/^AI models, /");
     await app.waitFor("label:Base URL");

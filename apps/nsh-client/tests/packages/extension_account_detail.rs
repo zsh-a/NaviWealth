@@ -116,7 +116,7 @@ export function Contribution(props){
   const source=data(props),result=signal("");
   effect(()=>{const d=source();if(!d)return;
     if(!d.permissions.includes("read-portfolio")||!d.permissions.includes("read-account-details")){result.set("Account contribution hidden");return;}
-    NativePages.query(props.extension,props.scope,{type:"account-detail",id:props.scope.id,transactions:{offset:0,limit:1},checks:{offset:0,limit:1}}).then(value=>result.set("Account contribution "+value.account.id),()=>result.set(""));
+    NativePages.query(props.extension,props.scope,{type:"account-detail",id:props.scope.id,period:"month",transactions:{offset:0,limit:1},checks:{offset:0,limit:1}}).then(value=>result.set("Account contribution "+value.account.id),()=>result.set(""));
   });
   return view(()=>label(result()));
 }"#}).to_string().into_bytes();

@@ -320,9 +320,7 @@ impl Window {
         &self,
         entries: &'a [navi_finance::journal::Transaction],
     ) -> &'a [navi_finance::journal::Transaction] {
-        let start = entries.partition_point(|t| t.at.date() < self.span.from.0);
-        let end = entries.partition_point(|t| t.at.date() <= self.span.to.0);
-        &entries[start..end]
+        &entries[ledger::transaction_range(entries, self.span.from.0, self.span.to.0)]
     }
 
     fn flow(&self, kind: FlowKind) -> &FlowTotals {

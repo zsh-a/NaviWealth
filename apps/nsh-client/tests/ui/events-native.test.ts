@@ -23,7 +23,7 @@ async function revealControl(app: App, selector: string, height: number) {
 // Sample the installed signed events extension in the real renderer. NSH's
 // scripted file picker is headless-only: signed file update and
 // export/consent are exercised in extension_versions.rs and extension_export.rs.
-test("V5 native event and extension management surfaces", async () => {
+test("native event and extension management surfaces", async () => {
   for (const colorScheme of ["light", "dark"] as const) {
     const app = await open("../..", {
       locale: "en-US",
@@ -35,7 +35,7 @@ test("V5 native event and extension management surfaces", async () => {
       host: { params: { testMode: true } },
     });
     const height = colorScheme === "light" ? 844 : 640;
-    const snap = (name: string) => app.screenshot(`.nsh/v5-events-${colorScheme}-${name}.png`);
+    const snap = (name: string) => app.screenshot(`.nsh/events-${colorScheme}-${name}.png`);
     await app.waitFor("label:咖啡 +1 杯");
     await app.press("label:Settings");
     await reveal(app, "text:Personal Agent", 530);

@@ -5,7 +5,7 @@ use crate::{
         finance::ledger as finance,
         health::{meals, wearable, weights},
         metrics::{Calendar, ComparedCategory, ComparedFlow},
-        review::{notes, review_facts::change_label},
+        review::{notes, reading::facts::change_label},
         settings::preferences as settings,
     },
     i18n::s,

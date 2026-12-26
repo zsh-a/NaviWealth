@@ -44,7 +44,7 @@ pub fn glyph(icon: Icon, width: f32, height: f32) -> View {
         .child(crate::ui::icon(icon, 20.0, color::muted()))
 }
 
-/// V5 timeline marker: the record's time, then a dot on the day's line.
+/// Timeline marker: the record's time, then a dot on the day's line.
 pub const TIME_COLUMN: f32 = 64.0;
 
 pub fn time_marker(time: String) -> View {

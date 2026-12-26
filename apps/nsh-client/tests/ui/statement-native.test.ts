@@ -2,7 +2,7 @@ import { expect, open, test } from "nsh/test";
 
 // NW_PREVIEW=statement-review NW_PREVIEW_ROUTE=statement-import nsh test --target linux tests/ui/statement-native.test.ts
 // The real file parser and saved manual transaction support these visual states.
-test("V5 native statement review, duplicate, confirmation and receipt", async () => {
+test("native statement review, duplicate, confirmation and receipt", async () => {
   for (const colorScheme of ["light", "dark"] as const) {
     const app = await open("../..", {
       locale: "en-US",
@@ -13,7 +13,7 @@ test("V5 native statement review, duplicate, confirmation and receipt", async ()
       network: {},
       host: { params: { testMode: true } },
     });
-    const snap = (name: string) => app.screenshot(`.nsh/v5-import-${colorScheme}-${name}.png`);
+    const snap = (name: string) => app.screenshot(`.nsh/import-${colorScheme}-${name}.png`);
     await app.waitFor("id:import-summary >> text:Selected 2");
     await snap("review");
     await app.press("text:/^Matched .*Compare$/");

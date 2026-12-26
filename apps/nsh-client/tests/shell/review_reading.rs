@@ -331,19 +331,12 @@ fn generated_reading_stops_and_rejects_model_written_numbers() -> Result<(), Str
     );
     assert_eq!(model.requests().len(), 1);
     let db = rusqlite::Connection::open(database_in(dir.path())).unwrap();
-    let table_present: bool = db.query_row(
-        "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='review_readings')",
-        [],
-        |row| row.get(0),
-    ).unwrap();
-    if table_present {
-        assert_eq!(
-            db.query_row("SELECT count(*) FROM review_readings", [], |row| row
-                .get::<_, i64>(0))
-                .unwrap(),
-            0
-        );
-    }
+    assert_eq!(
+        db.query_row("SELECT count(*) FROM review_readings", [], |row| row
+            .get::<_, i64>(0))
+            .unwrap(),
+        0
+    );
     extension_action(&mut app, "generate-reading")?;
     app.wait_for("text:/.*READING-NUMBER.*/")?;
     assert!(!app.screen().matches("text:You spent 120 yuan ¥120.00.")?);

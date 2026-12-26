@@ -831,7 +831,7 @@ pub(crate) mod tests {
 
     #[test]
     fn asset_new_entry_keeps_its_grant_and_scope() {
-        use crate::{AssetTool, Command, Effect, Inputs, Interaction, Manifest, Permission, Scope};
+        use crate::{AssetTool, Command, Inputs, Manifest, Permission, Scope};
         let manifest=Manifest::parse(r#"{"id":"portfolio","name":"Portfolio","version":"1.0.0","api":"4","slots":["extension-page"],"permissions":["read-portfolio"]}"#).unwrap();
         let grants = [Permission::ReadPortfolio];
         let inputs = Inputs {
@@ -839,30 +839,11 @@ pub(crate) mod tests {
             scope: Scope::Page,
             ..Default::default()
         };
-        let command = Effect::Command {
-            command: Command::OpenAssetTool {
-                tool: AssetTool::NewEntry,
-            },
+        let command = Command::OpenAssetTool {
+            tool: AssetTool::NewEntry,
         };
-        let action = Interaction::Action {
-            id: "new-entry".into(),
-            payload: None,
-        };
-        assert!(
-            command
-                .check_context(&manifest, &grants, &inputs, Some(&action))
-                .is_ok()
-        );
-        assert!(
-            command
-                .check_context(&manifest, &[], &inputs, Some(&action))
-                .is_err()
-        );
-        assert!(
-            command
-                .check_context(&manifest, &grants, &inputs, None)
-                .is_err()
-        );
+        assert!(command.check_context(&manifest, &grants, &inputs).is_ok());
+        assert!(command.check_context(&manifest, &[], &inputs).is_err());
     }
 
     pub(crate) fn large_portfolio() -> PortfolioResult {
@@ -944,7 +925,6 @@ pub(crate) mod tests {
 
     #[test]
     fn complete_three_page_portfolio_uses_its_dedicated_bound() {
-        use crate::{Inputs, Interaction, Manifest, Permission, QueryKind, Scope, Slot};
         let portfolio = large_portfolio();
         portfolio.check("2026-12-06").unwrap();
         let value = serde_json::to_value(&portfolio).unwrap();
@@ -952,40 +932,6 @@ pub(crate) mod tests {
         assert!(
             bytes > 64 * 1024 && bytes < MAX_PORTFOLIO_RESULT_BYTES,
             "{bytes}"
-        );
-        let manifest=Manifest::parse(r#"{"id":"portfolio","name":"Portfolio","version":"1.0.0","api":"4","slots":["extension-page"],"permissions":["read-portfolio","read-finance"],"inputs":{"transactions_days":7}}"#).unwrap();
-        let inputs = Inputs {
-            today: "2026-12-06".into(),
-            scope: Scope::Page,
-            ..Default::default()
-        };
-        let event = Interaction::QueryResult {
-            id: "portfolio".into(),
-            query: QueryKind::Portfolio,
-            value: value.clone(),
-        };
-        event
-            .check(
-                &manifest,
-                &[Permission::ReadPortfolio],
-                &inputs,
-                Slot::ExtensionPage,
-            )
-            .unwrap();
-        let other = Interaction::QueryResult {
-            id: "spend".into(),
-            query: QueryKind::Spending,
-            value,
-        };
-        assert!(
-            other
-                .check(
-                    &manifest,
-                    &[Permission::ReadFinance],
-                    &inputs,
-                    Slot::ExtensionPage
-                )
-                .is_err()
         );
         let mut wrong = portfolio.clone();
         wrong.accounts.items[0].kind = "liability".into();

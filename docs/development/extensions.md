@@ -18,7 +18,9 @@ The shell supplies the safe area, outer scroll, dock and Back. A tab owns its he
 
 For tabs, use `<Screen pinTitle tab="today">`, naming your tab, to keep the title and actions visible. `tab` lets the header gain its finish only after content scrolls beneath it. To pin a control below the title, offset it by the height from `onHeaderHeight`. The title scales down at 32 points of scrolling and expands at 16 without moving adjacent controls. Put a date in `context`, toolbar buttons in `actions` and a control with its own track, such as `PillSwitch`, in `control`.
 
-Use a `FocusBand` inside the page gutter for a related set of figures, a chart with its readout, or a connection. Use `SettingsGroup` for related controls. Both follow the visual effects setting through `Design.palette`: Simple uses solid surfaces, Frosted adds a page wash, and live blur to headers and toolbars on Android 12 and above, and Liquid adds highlights and refractive controls on supported devices. Use the SDK’s reactive `palette()` accessor so an effects change updates mounted pages even when the color theme stays the same. Keep ordinary rows flat and let the host choose the tint, edge and blur for each surface. If you own a sticky date header, spread `glassStyle(p(), "date")` into its style, where `p` is the accessor from `palette()`. Keep the blur on the header, not on each transaction or photo.
+Use a `FocusBand` for related figures, a chart and its readout, or a connection. Use `SettingsGroup` for related controls. Keep ordinary rows flat.
+
+Call `const p = palette()` once in the component. Read `p()` in the reactive style, for example `...p().glass.date` on a sticky date header. The host selects the tint, edge and blur for each surface. An appearance or effects change updates mounted pages through the same accessor. Apply the material to the header, not to each transaction or photo.
 
 `Tabs` and `PillSwitch` use the same moving selection; choose `PillSwitch` for compact headers. Both use the native segmented control. Supply the committed `selected` value and handle `onChange` once on release, tap or keyboard selection. A horizontal drag previews choices locally, so it does not reload the page or rerun queries while crossing options.
 
@@ -79,7 +81,7 @@ The initial day applies only to the first series. Use `cursor.point()` for the c
 
 ### Track an activity
 
-[Daily tracking](../../extensions/events/src/page.tsx) uses an `extension-page`, `owner_defined_kinds`, `write-events` and `inputs.events_days: 29`. The window includes today and the preceding 29 days. Call `useOwnEvents(extension, () => props.scope)` for reactive definitions and that package’s dated records, newest first. Use the stable kind ID rather than the editable name.
+[Daily tracking](../../extensions/events/src/page.tsx) uses an `extension-page`, `owner_defined_kinds`, `write-events` and `inputs.events_days: 30`. This includes today and the preceding 29 days. Call `useOwnEvents(extension, () => props.scope)` for reactive definitions and that package’s dated records, newest first. Use the stable kind ID rather than the editable name.
 
 Declare a `tracker` route with one text parameter, `kind`, to open a tracker from Today. With `today-cards`, export a [Contribution](../../extensions/events/src/today.tsx) to choose the visible rows, expand them and persist their order by ID using `setPreference`. Inside that contribution, render `<EventAction extension={props.extension} kind={kind.id} pin={false} />` from `naviwealth/native`. The native button handles one tap to log the configured step (or select a level), a long press for a manual entry, and Undo. Use `pin={true}` for the owner-operated bookmark toggle. Neither control gives a script a write function.
 
@@ -153,9 +155,15 @@ holding, account, series or rate: pass the headline as `summary`, the plot as
 `primary`, `secondary` and `shortcuts`; records are its children. Give `Page` a
 toolbar item with `menu` for actions used too rarely for their own icon.
 
-On the Assets tab, `asset-history` accepts only the `all` period. Read a year
-or less through `portfolio-history`. Shorter periods and gaps of
-`asset-history` need the history page's scope.
+For `account-detail`, pass `period` explicitly (for example `"month"`), along with
+the transaction and balance-check page requests. Use the same period when
+paging through the account.
+
+On the Assets tab, use `portfolio-history` within `inputs.portfolio_history_days`
+(up to 366 days). For the full series, check `read-asset-history` and request
+`asset-history` with `period: "all"`. The `watchlist` array is part of every portfolio
+result, not a signal of history access. Other `asset-history` periods and gap
+details require the history page’s scope.
 
 For the [Assets overview](../../extensions/asset-overview/src/page.tsx), use
 `portfolio.order` to sort all positions **before** paging: `value` (also the
@@ -278,7 +286,14 @@ Call `NativePages.command` from a visible owner action. For a new record, declar
 
 To open a blank local expense editor, Today can send `{type: "today-action", target: "quick-expense"}`. A Records provider with transaction and day-index access can send `{type: "record-utility", target: {type: "quick-expense", day}}` for a day in its granted window. Only the owner can enter the amount and save.
 
-On a Today tab, place `TodaySuggestions` from `naviwealth-sdk/contributions` below the summary and use `nativePlacement="quick-log"` on the later `Contribution`. Pass the provider’s [pending review actions](../../extensions/today-overview/src/attention.ts) as `pending`. A receipt queue counts as one destination even when its label describes several receipts. The host combines these actions with reminders, failures, one ranked insight and live extension suggestions. Only host controls can act on another owner's item. The provider sees none of its content.
+On the [Today tab](../../extensions/today-overview/src/page.tsx), import the three placements from `naviwealth-sdk/contributions`. Place `TodaySuggestions` below the summary and pass the provider’s [pending review actions](../../extensions/today-overview/src/attention.ts) as `pending`. Keep the native tracker controls and installed contributors mounted independently of the summary:
+
+```tsx
+<TodayQuickLog extension={ID} scope={props.scope} />
+<Contribution kind="today" extension={ID} scope={props.scope} />
+```
+
+A receipt queue counts as one destination even when its label describes several receipts. The host combines these actions with reminders, failures, one ranked insight and live extension suggestions. Only host controls can act on another owner's item. The provider sees none of its content.
 
 ## Choose a handler
 

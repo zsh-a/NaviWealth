@@ -846,7 +846,7 @@ impl Shortcut {
             )?,
             ExtensionSettings => nav::push(Route::ExtensionDetail(id.into())),
             ExtensionPage => nav::open_extension_root(id)?,
-            Day => nav::open_records_day(self.date()?, nav::RecordsFocus::All),
+            Day => nav::open_records_day(self.date()?, nav::RecordFocus::All),
             Note => nav::push(Route::ReviewNoteDay(self.date()?)),
             Record(action) => record_actions::perform(&self.record()?, *action)?,
         }

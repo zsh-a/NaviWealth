@@ -546,7 +546,7 @@ pub(crate) fn has_visible_events() -> bool {
 /// Immutable rows and their current visibility rule. Workers can filter the
 /// package/kind grant without copying unrelated history on the UI thread.
 #[derive(Clone, PartialEq)]
-pub(in crate::extension_host) struct VisibleEvents {
+pub(crate) struct VisibleEvents {
     rows: Arc<Vec<EventRecord>>,
     mounted: Arc<Vec<Visibility>>,
 }
@@ -560,7 +560,7 @@ impl VisibleEvents {
         })
     }
 
-    pub(in crate::extension_host) fn iter(&self) -> impl Iterator<Item = &EventRecord> {
+    pub(crate) fn iter(&self) -> impl Iterator<Item = &EventRecord> {
         self.rows.iter().filter(|event| self.visible(event))
     }
 
@@ -584,7 +584,7 @@ impl VisibleEvents {
     }
 }
 
-pub(in crate::extension_host) fn visible_snapshot() -> VisibleEvents {
+pub(crate) fn visible_snapshot() -> VisibleEvents {
     let mounted = global::<Catalog>()
         .with_untracked(|catalog| catalog.visible)
         .get();

@@ -1,4 +1,4 @@
-import { NativeContribution, NativePages } from "naviwealth/native";
+import { NativePages, NativeToday } from "naviwealth/native";
 import { type Accessor, cleanup, computed } from "nsh";
 import type { NaviExtension } from "./index";
 import { type ModuleRef, Recovery, RenderModule } from "./modules";
@@ -16,7 +16,6 @@ export function Contribution(props: {
   scope: PageScope;
   kind: "today" | "review" | "account" | "holding";
   selection?: NaviExtension.ReviewSelection;
-  nativePlacement?: "all" | "quick-log" | "suggestions" | "none";
 }) {
   const target = section(() => ({
     extension: props.extension,
@@ -38,9 +37,7 @@ export function Contribution(props: {
       return;
     }
     mount = id;
-    return NativePages.contributions(extension, scope, kind, selection) as Promise<
-      Accessor<Placement>
-    >;
+    return NativePages.contributions(id) as Promise<Accessor<Placement>>;
   });
   const placement = () => (source.state() === "ready" ? source()?.() : undefined);
   const entries = () => {
@@ -50,13 +47,6 @@ export function Contribution(props: {
   };
   return (
     <>
-      <NativeContribution
-        extension={props.extension}
-        scope={JSON.stringify(props.scope)}
-        kind={props.kind}
-        selection={props.selection === undefined ? undefined : JSON.stringify(props.selection)}
-        placement={props.nativePlacement}
-      />
       {source.state() === "errored" && (
         <Recovery error={source.error()} retry={() => source.refetch()} />
       )}
@@ -89,12 +79,22 @@ export function TodaySuggestions(props: {
   }[];
 }) {
   return (
-    <NativeContribution
+    <NativeToday
       extension={props.extension}
       scope={JSON.stringify(props.scope)}
-      kind="today"
       placement="suggestions"
       pending={JSON.stringify(props.pending)}
+    />
+  );
+}
+
+/** Keep the tracker controls mounted independently of the summary query. */
+export function TodayQuickLog(props: { extension: string; scope: PageScope }) {
+  return (
+    <NativeToday
+      extension={props.extension}
+      scope={JSON.stringify(props.scope)}
+      placement="quick-log"
     />
   );
 }

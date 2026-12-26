@@ -2,7 +2,8 @@
 //! host computes the facts, sends exactly the reviewed snapshot, and never
 //! exposes the model or its credentials to the script.
 
-use navi_extensions::{Permission, ValueSpec};
+use navi_extensions::{Permission, Scope, ValueSpec};
+use navi_health::meal::Day;
 use nsh_core::prelude::*;
 use serde_json::json;
 
@@ -12,8 +13,9 @@ use crate::{
         assistant,
         extensions::extension_proposal::ExtensionReceipt,
         health::wearable,
-        models::{profile::ModelAccount, vision},
+        models::profile::ModelAccount,
         review::event_review::{EventReviewFact, EventReviewReceipt, EventReviewSnapshot},
+        review::reading,
         settings::preferences as settings,
     },
     i18n::catalog::copy,
@@ -78,7 +80,8 @@ pub fn event_review_snapshot(selected: &EventRecord) -> Option<EventReviewSnapsh
         return None;
     }
     let events = events();
-    if !events.contains(selected) || selected.day > clock::today() {
+    let today = clock::today();
+    if !events.contains(selected) || selected.day > today {
         return None;
     }
     let mut facts = vec![];
@@ -145,7 +148,7 @@ pub fn event_review_snapshot(selected: &EventRecord) -> Option<EventReviewSnapsh
         );
     }
     if let Some(days) = sleep_days {
-        let first = clock::today().plus_days(1 - i32::from(days));
+        let first = Day(*Scope::Today.read_window(today.0, days)?.start());
         let observations = wearable::snapshot();
         let sleep = (selected.day >= first)
             .then(|| observations.get(&selected.day))
@@ -270,10 +273,10 @@ pub async fn review_event(
     })?;
     let system = format!(
         "{}\nThis is an explicitly requested review of a single logged event, not a period summary. Explain the selected event and any measured context using only the supplied facts; cite the event fact. Zero logs do not prove no exposure. Missing measurements are unknown, and a comparison is descriptive, not causal. Do not diagnose, recommend treatment or invent medical figures. Avoid general advice. The model should return the same structured reading schema.",
-        crate::features::review::reading::instructions(crate::i18n::s().lang)
+        reading::response::instructions(crate::i18n::s().lang)
     );
     let payload = json!({"event":{"name":snapshot.event_name,"day":snapshot.day,"time":snapshot.time},"source":snapshot.source,"facts":snapshot.facts});
-    let reply = vision::read_review(account.clone(), system, payload.to_string()).await;
+    let reply = reading::request(account.clone(), system, payload.to_string()).await;
     if !current() || untracked(assistant::busy) {
         audit(&snapshot.source.id, "model-review-discarded");
         return Err(changed());

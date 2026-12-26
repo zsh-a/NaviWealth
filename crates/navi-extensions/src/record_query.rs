@@ -683,26 +683,6 @@ impl RecordIndex {
         Ok(())
     }
 
-    #[cfg(test)]
-    pub(crate) fn check_range(&self, first: Date, last: Date) -> Result<(), String> {
-        if [&self.previous, &self.next]
-            .into_iter()
-            .flatten()
-            .any(|day| !civil(day).is_some_and(|date| (first..=last).contains(&date)))
-            || self
-                .garmin
-                .as_ref()
-                .and_then(|status| status.earlier.as_ref())
-                .is_some_and(|span| {
-                    !checked_day_interval(&span.from, &span.to, 90)
-                        .is_some_and(|(from, to)| from >= first && to <= last)
-                })
-        {
-            return Err("record index neighbours or coverage exceed authorized dates".into());
-        }
-        Ok(())
-    }
-
     fn check_page(
         &self,
         kinds: &[RecordType],
@@ -914,10 +894,6 @@ pub(crate) mod tests {
         })).unwrap()
     }
 
-    pub(crate) fn maximal_records_manifest() -> crate::Manifest {
-        crate::Manifest::parse(r#"{"id":"record-index","name":"Records","version":"1.0.0","api":"4","slots":["extension-page"],"permissions":["read-records"],"inputs":{"records":{"days":3660,"kinds":["transaction","meal","weight","garmin","event"],"day_index":true}}}"#).unwrap()
-    }
-
     pub(crate) fn large_indexed_records() -> RecordsResult {
         let end = civil("2026-12-06").unwrap();
         let mut page = Vec::new();
@@ -957,8 +933,6 @@ pub(crate) mod tests {
 
     #[test]
     fn complete_legal_record_page_uses_dedicated_bound_not_general_query_bound() {
-        use crate::{Inputs, Interaction, Permission, QueryKind, Scope, Slot};
-        let manifest = maximal_records_manifest();
         let result = large_indexed_records();
         result.check().unwrap();
         let value = serde_json::to_value(&result).unwrap();
@@ -966,42 +940,6 @@ pub(crate) mod tests {
         assert!(
             bytes > 160 * 1024 && bytes < MAX_RECORDS_RESULT_BYTES,
             "{bytes}"
-        );
-        let inputs = Inputs {
-            today: "2026-12-06".into(),
-            scope: Scope::Page,
-            ..Default::default()
-        };
-        let event = Interaction::QueryResult {
-            id: "records".into(),
-            query: QueryKind::Records,
-            value: value.clone(),
-        };
-        event
-            .check(
-                &manifest,
-                &[Permission::ReadRecords],
-                &inputs,
-                Slot::ExtensionPage,
-            )
-            .unwrap();
-        let mut finance = manifest;
-        finance.permissions.push(Permission::ReadFinance);
-        finance.inputs.transactions_days = Some(10);
-        let event = Interaction::QueryResult {
-            id: "spend".into(),
-            query: QueryKind::Spending,
-            value,
-        };
-        assert!(
-            event
-                .check(
-                    &finance,
-                    &[Permission::ReadFinance],
-                    &inputs,
-                    Slot::ExtensionPage
-                )
-                .is_err()
         );
     }
 
@@ -1094,11 +1032,8 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn record_index_queries_require_consent_and_scope_even_for_embedded_metadata() {
-        use crate::{
-            Command, Effect, Inputs, Interaction, Manifest, PageRequest, Permission, Query,
-            QueryKind, Scope, Slot,
-        };
+    fn record_index_queries_and_commands_require_grants_and_date_scope() {
+        use crate::{Command, Inputs, Manifest, PageRequest, Permission, Query, Scope};
         let manifest=Manifest::parse(r#"{"id":"record-index","name":"Records","version":"1.0.0","api":"4","slots":["extension-page"],"permissions":["read-records"],"inputs":{"records":{"days":3660,"kinds":["transaction","meal","weight","garmin","event","draft"],"day_index":true}}}"#).unwrap();
         let mut ordinary = manifest.clone();
         ordinary.inputs.records.as_mut().unwrap().day_index = false;
@@ -1112,84 +1047,67 @@ pub(crate) mod tests {
             offset: 0,
             limit: 16,
         };
-        let records = |kinds, weights_only| Effect::Query {
-            id: "records".into(),
-            query: Query::Records {
-                from: "2026-12-05".into(),
-                to: "2026-12-06".into(),
-                kinds,
-                search: None,
-                money: None,
-                weights_only,
-                page,
-            },
+        let records = |kinds, weights_only| Query::Records {
+            from: "2026-12-05".into(),
+            to: "2026-12-06".into(),
+            kinds,
+            search: None,
+            money: None,
+            weights_only,
+            page,
         };
         let weight_kinds = vec![RecordType::Weight, RecordType::Garmin];
         assert!(
             records(weight_kinds.clone(), true)
-                .check_context(&manifest, &grants, &inputs, None)
+                .check_context(&manifest, &grants, &inputs)
                 .is_ok()
         );
         assert!(
             records(weight_kinds.clone(), true)
-                .check_context(&ordinary, &grants, &inputs, None)
+                .check_context(&ordinary, &grants, &inputs)
                 .is_err()
         );
         assert!(
             records(weight_kinds.clone(), false)
-                .check_context(&ordinary, &grants, &inputs, None)
+                .check_context(&ordinary, &grants, &inputs)
                 .is_ok()
         );
         assert!(
             records(vec![RecordType::Weight], true)
-                .check_context(&manifest, &grants, &inputs, None)
+                .check_context(&manifest, &grants, &inputs)
                 .is_err()
         );
-        let days = |from: &str, kinds| Effect::Query {
-            id: "days".into(),
-            query: Query::RecordDays {
-                from: from.into(),
-                to: "2026-12-06".into(),
-                kinds,
-                search: None,
-                weights_only: false,
-                money: None,
-            },
+        let days = |from: &str, kinds| Query::RecordDays {
+            from: from.into(),
+            to: "2026-12-06".into(),
+            kinds,
+            search: None,
+            weights_only: false,
+            money: None,
         };
         assert!(
             days("2025-12-06", weight_kinds.clone())
-                .check_context(&manifest, &grants, &inputs, None)
+                .check_context(&manifest, &grants, &inputs)
                 .is_ok()
         );
         assert!(
             days("2025-12-05", weight_kinds.clone())
-                .check_context(&manifest, &grants, &inputs, None)
+                .check_context(&manifest, &grants, &inputs)
                 .is_err()
         );
         assert!(
             days("2026-12-05", vec![RecordType::Draft])
-                .check_context(&manifest, &grants, &inputs, None)
+                .check_context(&manifest, &grants, &inputs)
                 .is_err()
         );
         assert!(
             days("2026-12-05", weight_kinds)
-                .check_context(&ordinary, &grants, &inputs, None)
+                .check_context(&ordinary, &grants, &inputs)
                 .is_err()
         );
-        let pending = Effect::Query {
-            id: "drafts".into(),
-            query: Query::PendingDrafts { page },
-        };
-        assert!(
-            pending
-                .check_context(&manifest, &grants, &inputs, None)
-                .is_ok()
-        );
-        assert!(
-            pending
-                .check_context(&ordinary, &grants, &inputs, None)
-                .is_err()
-        );
+        let pending = Query::PendingDrafts { page };
+        assert!(pending.check_context(&manifest, &grants, &inputs).is_ok());
+        assert!(pending.check_context(&ordinary, &grants, &inputs).is_err());
         let mut no_drafts = manifest.clone();
         no_drafts
             .inputs
@@ -1198,74 +1116,14 @@ pub(crate) mod tests {
             .unwrap()
             .kinds
             .retain(|kind| *kind != RecordType::Draft);
-        assert!(
-            pending
-                .check_context(&no_drafts, &grants, &inputs, None)
-                .is_err()
-        );
-        let event = |result: &RecordsResult| Interaction::QueryResult {
-            id: "records".into(),
-            query: QueryKind::Records,
-            value: serde_json::to_value(result).unwrap(),
+        assert!(pending.check_context(&no_drafts, &grants, &inputs).is_err());
+        let draft: RecordRow = serde_json::from_value(draft()).unwrap();
+        let review_draft = Query::Record {
+            record: draft.record,
         };
-        let mut result = indexed_records();
-        assert!(
-            event(&result)
-                .check(&manifest, &grants, &inputs, Slot::ExtensionPage)
-                .is_ok()
-        );
-        assert!(
-            event(&result)
-                .check(&ordinary, &grants, &inputs, Slot::ExtensionPage)
-                .is_err()
-        );
-        let scoped = Inputs {
-            scope: Scope::Review {
-                from: "2026-12-04".into(),
-                to: "2026-12-06".into(),
-            },
-            ..inputs.clone()
-        };
-        assert!(
-            event(&result)
-                .check(&manifest, &grants, &scoped, Slot::ReviewSections)
-                .is_err(),
-            "earlier Garmin span exceeds scope"
-        );
-        result
-            .index
-            .as_mut()
-            .unwrap()
-            .garmin
-            .as_mut()
-            .unwrap()
-            .earlier = None;
-        assert!(
-            event(&result)
-                .check(&manifest, &grants, &scoped, Slot::ReviewSections)
-                .is_ok()
-        );
-        result.index = None;
-        assert!(
-            event(&result)
-                .check(&manifest, &grants, &inputs, Slot::ExtensionPage)
-                .is_err()
-        );
-        assert!(
-            event(&result)
-                .check(&ordinary, &grants, &inputs, Slot::ExtensionPage)
-                .is_ok()
-        );
-        let pending_event = Interaction::QueryResult {
-            id: "drafts".into(),
-            query: QueryKind::PendingDrafts,
-            value: json!({"page":{"offset":0,"limit":16,"total":1,"items":[draft()]},"receipt_count":0,"statement_pending":false}),
-        };
-        assert!(
-            pending_event
-                .check(&manifest, &grants, &inputs, Slot::ExtensionPage)
-                .is_ok()
-        );
+        review_draft
+            .check_context(&manifest, &grants, &inputs)
+            .unwrap();
         let selected = Inputs {
             scope: Scope::Review {
                 from: "2026-12-05".into(),
@@ -1274,17 +1132,11 @@ pub(crate) mod tests {
             ..inputs.clone()
         };
         assert!(
-            pending_event
-                .check(&manifest, &grants, &selected, Slot::ReviewSections)
+            review_draft
+                .check_context(&manifest, &grants, &selected)
                 .is_err()
         );
-        let action = Interaction::Action {
-            id: "open".into(),
-            payload: None,
-        };
-        let utility = |target| Effect::Command {
-            command: Command::RecordUtility { target },
-        };
+        let utility = |target| Command::RecordUtility { target };
         for target in [
             RecordUtility::NewEntry,
             RecordUtility::NewEntryOn {
@@ -1301,37 +1153,20 @@ pub(crate) mod tests {
                 filter: RecordFocus::Transaction,
             },
         ] {
-            let effect = utility(target);
-            assert!(
-                effect
-                    .check_context(&manifest, &grants, &inputs, Some(&action))
-                    .is_ok()
-            );
-            assert!(
-                effect
-                    .check_context(&ordinary, &grants, &inputs, Some(&action))
-                    .is_err()
-            );
-            assert!(
-                effect
-                    .check_context(&manifest, &grants, &inputs, None)
-                    .is_err()
-            );
-            assert!(
-                effect
-                    .check_context(&manifest, &[], &inputs, Some(&action))
-                    .is_err()
-            );
+            let command = utility(target);
+            assert!(command.check_context(&manifest, &grants, &inputs).is_ok());
+            assert!(command.check_context(&ordinary, &grants, &inputs).is_err());
+            assert!(command.check_context(&manifest, &[], &inputs).is_err());
         }
         for day in ["2026-12-04", "2026-12-07", "not-a-day"] {
             assert!(
                 utility(RecordUtility::QuickExpense { day: day.into() })
-                    .check_context(&manifest, &grants, &selected, Some(&action))
+                    .check_context(&manifest, &grants, &selected)
                     .is_err()
             );
             assert!(
                 utility(RecordUtility::NewEntryOn { day: day.into() })
-                    .check_context(&manifest, &grants, &selected, Some(&action))
+                    .check_context(&manifest, &grants, &selected)
                     .is_err()
             );
         }
@@ -1343,17 +1178,17 @@ pub(crate) mod tests {
         };
         assert!(
             choose("2026-12-04", RecordFocus::All)
-                .check_context(&manifest, &grants, &selected, Some(&action))
+                .check_context(&manifest, &grants, &selected)
                 .is_err()
         );
         assert!(
             choose("2026-12-07", RecordFocus::All)
-                .check_context(&manifest, &grants, &inputs, Some(&action))
+                .check_context(&manifest, &grants, &inputs)
                 .is_err()
         );
         assert!(
             choose("2026-12-06", RecordFocus::All)
-                .check_context(&manifest, &grants, &selected, Some(&action))
+                .check_context(&manifest, &grants, &selected)
                 .is_ok()
         );
         let mut no_garmin = manifest;
@@ -1366,12 +1201,12 @@ pub(crate) mod tests {
             .retain(|kind| *kind != RecordType::Garmin);
         assert!(
             choose("2026-12-06", RecordFocus::Body)
-                .check_context(&no_garmin, &grants, &inputs, Some(&action))
+                .check_context(&no_garmin, &grants, &inputs)
                 .is_err()
         );
         assert!(
             choose("2026-12-06", RecordFocus::Meal)
-                .check_context(&no_garmin, &grants, &inputs, Some(&action))
+                .check_context(&no_garmin, &grants, &inputs)
                 .is_ok()
         );
     }

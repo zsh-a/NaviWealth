@@ -204,7 +204,7 @@ function WatchRow(props: {
 /** Listings followed without a position. */
 export function Watchlist(props: { data: NaviExtension.PortfolioSummary }): JSX.Element {
   const action = AssetActions();
-  const rows = () => props.data.watchlist ?? [];
+  const rows = () => props.data.watchlist;
   const open = signal<string | null>(null);
   return (
     <Stack gap={6}>

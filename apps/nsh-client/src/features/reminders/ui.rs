@@ -30,7 +30,7 @@ use std::rc::Rc;
 
 /// Navigate by the confirmed rule, never by a guess from its title.
 pub(crate) fn follow(due: &Due) {
-    use crate::shell::nav::{self, RecordsFocus, Route};
+    use crate::shell::nav::{self, RecordFocus, Route};
     use navi_health::meal::Day;
     let day = Day(due.at.date());
     if let Some(slot) = due.rule.meal_gap() {
@@ -54,7 +54,7 @@ pub(crate) fn follow(due: &Due) {
             | Value::Spending(Flow {
                 period: Period::Today,
                 ..
-            }) => nav::open_records_day(day, RecordsFocus::Transactions),
+            }) => nav::open_records_day(day, RecordFocus::Transaction),
             Value::BudgetUsed {} => nav::select(nav::Tab::Review),
             _ => local::focus(due.id.clone()),
         },

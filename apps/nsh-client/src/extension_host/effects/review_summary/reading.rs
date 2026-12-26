@@ -6,10 +6,8 @@ use crate::{
     features::{
         review::{
             notes,
-            reading::Reading,
-            review_context, review_facts, review_reading,
-            review_reading::{Fact, Status},
-            ui::review_reading as reading_ui,
+            reading::{self, Fact, Status, context, facts, response::Reading},
+            ui::reading as reading_ui,
         },
         settings::preferences as settings,
     },
@@ -35,8 +33,8 @@ pub(super) struct ReadingSnapshot {
 }
 
 impl Periods {
-    fn context(&self, selection: ReviewSelection) -> review_context::Context {
-        review_context::Context {
+    fn context(&self, selection: ReviewSelection) -> context::Context {
+        context::Context {
             period: selection_period(selection),
             current: self.current,
             previous: self.previous,
@@ -50,12 +48,11 @@ impl ReadingSnapshot {
         selection: ReviewSelection,
         periods: &Periods,
     ) -> Result<Self, String> {
-        let has_data = review_context::has_review_data();
+        let has_data = context::has_review_data();
         let available = has_data && selection.back != 0;
         let context = periods.context(selection);
         let status = if available {
-            review_reading::projected_status(context.key(), settings::ready_account().is_some())
-                .await?
+            reading::projected_status(context.key(), settings::ready_account().is_some()).await?
         } else {
             Status::Idle
         };
@@ -68,7 +65,7 @@ impl ReadingSnapshot {
                 generated_on,
                 ..
             } if !pending => {
-                *generated_on <= periods.current.1 || *facts != review_facts::facts(context)
+                *generated_on <= periods.current.1 || *facts != facts::collect(context)
             }
             _ => false,
         };
@@ -115,7 +112,7 @@ fn done_rows(reading: &Reading, facts: &[Fact]) -> Result<Vec<ReviewReadingRow>,
     text_rows(
         &mut rows,
         ReviewReadingTextRole::Body,
-        &review_context::joined(&reading.text, facts),
+        &context::joined(&reading.text, facts),
     );
     for id in reading.cited() {
         let fact = facts
@@ -135,7 +132,7 @@ fn done_rows(reading: &Reading, facts: &[Fact]) -> Result<Vec<ReviewReadingRow>,
         text_rows(
             &mut rows,
             ReviewReadingTextRole::Highlight,
-            &review_context::joined(&highlight.claim, facts),
+            &context::joined(&highlight.claim, facts),
         );
         text_rows(&mut rows, ReviewReadingTextRole::Note, &highlight.note);
         if let Some(question) = follow_up(reading, ReviewReadingFollowUp::Highlight, index as u8) {
@@ -325,10 +322,7 @@ pub(in crate::extension_host::effects) fn reading_target(
         }
         Target::ModelSettings => {
             if settings::ready_account().is_none()
-                || matches!(
-                    review_reading::status(&key),
-                    Status::Failed { setup: true, .. }
-                )
+                || matches!(reading::status(&key), Status::Failed { setup: true, .. })
             {
                 nav::push(Route::ModelSettings);
                 return Ok(());
@@ -337,10 +331,10 @@ pub(in crate::extension_host::effects) fn reading_target(
         }
         _ => {}
     }
-    if !review_context::has_review_data() || selection.back == 0 {
+    if !context::has_review_data() || selection.back == 0 {
         return Err("review reading is not available for this period".into());
     }
-    let status = review_reading::status(&key);
+    let status = reading::status(&key);
     match target {
         Target::Generate => {
             if matches!(status, Status::Running | Status::Failed { setup: true, .. }) {
@@ -349,7 +343,7 @@ pub(in crate::extension_host::effects) fn reading_target(
             if context.pending() {
                 return Err("review reading facts are still preparing".into());
             }
-            let facts = review_facts::facts(context);
+            let facts = facts::collect(context);
             let expected = facts.clone();
             let label = context.name();
             let expected_label = label.clone();
@@ -357,10 +351,7 @@ pub(in crate::extension_host::effects) fn reading_target(
             // Consent covers this exact native data. Recheck provider
             // readiness/facts independently of the originating page lease.
             reading_ui::start_guarded(key, label, facts, move || {
-                if !active()
-                    || !review_context::has_review_data()
-                    || lifecycle() != Lifecycle::Active
-                {
+                if !active() || !context::has_review_data() || lifecycle() != Lifecycle::Active {
                     return false;
                 }
                 let current = Periods::new(selection, clock::today(), s().week_start());
@@ -368,19 +359,19 @@ pub(in crate::extension_host::effects) fn reading_target(
                     || current.previous != periods.previous
                     || current.previous_full != periods.previous_full
                     || current.context(selection).name() != expected_label
-                    || review_reading::status(&expected_key) != status
+                    || reading::status(&expected_key) != status
                     || current.context(selection).pending()
                 {
                     return false;
                 }
-                review_facts::facts(current.context(selection)) == expected
+                facts::collect(current.context(selection)) == expected
             })
         }
         Target::Stop => {
             if !matches!(status, Status::Running) {
                 return Err("review reading is not running".into());
             }
-            review_reading::stop(&key);
+            reading::stop(&key);
             Ok(())
         }
         Target::Fact { id } => {
@@ -412,7 +403,7 @@ pub(in crate::extension_host::effects) fn reading_target(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::features::review::reading::{Highlight, Segment};
+    use crate::features::review::reading::response::{Highlight, Segment};
     use navi_extensions::{ReviewCurrency, ReviewPeriod};
 
     fn reading_fixture() -> (Reading, Vec<Fact>) {
@@ -478,7 +469,7 @@ mod tests {
             .collect::<String>();
         assert_eq!(
             body,
-            review_context::joined(&reading.text, &facts).replace('\0', "")
+            context::joined(&reading.text, &facts).replace('\0', "")
         );
         let cited = rows
             .iter()
@@ -603,7 +594,7 @@ mod tests {
                         .is_err()
                 );
             }
-            assert!(review_reading::cache_is_empty());
+            assert!(reading::cache_is_empty());
             let (reading, facts) = reading_fixture();
             let periods = Periods::new(selection, clock::today(), s().week_start());
             let key = periods.context(selection).key();
@@ -611,7 +602,6 @@ mod tests {
             let facts = serde_json::to_string(&facts).unwrap();
             let now = clock::now_ms();
             crate::infrastructure::database::with(|connection| {
-                connection.execute("CREATE TABLE IF NOT EXISTS review_readings (period TEXT PRIMARY KEY, body TEXT NOT NULL, facts TEXT NOT NULL, by TEXT NOT NULL, created_at_ms INTEGER NOT NULL)",[]).unwrap();
                 connection.execute("INSERT INTO review_readings(period,body,facts,by,created_at_ms) VALUES(?1,?2,?3,?4,?5)",rusqlite::params![key,body,facts,"saved-model",now]).unwrap();
             }).unwrap();
             let detail = snapshot(selection)
@@ -632,7 +622,7 @@ mod tests {
                 ReviewReadingStatus::Idle
             );
             assert!(
-                review_reading::cache_is_empty(),
+                reading::cache_is_empty(),
                 "extension reads do not warm the cache"
             );
             assert!(

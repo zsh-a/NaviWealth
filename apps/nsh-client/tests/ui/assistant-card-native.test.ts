@@ -2,7 +2,7 @@ import { expect, open, test } from "nsh/test";
 
 // The preview seeds a local pending card without contacting a model:
 // NW_PREVIEW=finance,account NW_PREVIEW_ROUTE=assistant-missing nsh test --target linux tests/ui/assistant-card-native.test.ts
-test("V5 pending conversation card", async () => {
+test("pending conversation card", async () => {
   for (const colorScheme of ["light", "dark"] as const) {
     const app = await open("../..", {
       locale: "en-US",

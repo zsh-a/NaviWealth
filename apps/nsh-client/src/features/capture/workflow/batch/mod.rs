@@ -14,7 +14,11 @@ use navi_health::{
     store::body,
 };
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
-use std::collections::{HashMap, HashSet};
+use std::{
+    borrow::Cow,
+    collections::{HashMap, HashSet},
+    sync::Arc,
+};
 
 type BatchResult<T> = Result<T, Box<dyn std::error::Error>>;
 
@@ -382,18 +386,19 @@ pub fn book_balance(draft: &Draft, index: usize) -> Option<i64> {
         return None;
     };
     let book = finance::holdings_snapshot();
-    let mut entries = finance::transactions();
-    let mut trades = book.trades.clone();
+    let mut entries = finance::transactions_snapshot();
+    let mut trades = Cow::Borrowed(book.trades.as_slice());
     let mut changed = HashMap::new();
     for (i, r) in draft.records.iter().enumerate() {
         match r {
             Record::Money {
                 day, draft: money, ..
-            } => entries.push(money.transaction(entry(draft, i, *day), day.0).ok()?),
+            } => Arc::make_mut(&mut entries)
+                .push(money.transaction(entry(draft, i, *day), day.0).ok()?),
             Record::Trade { .. } => {
                 let (s, t) = resolved_trade(draft, i, &book)?;
                 changed.insert(s.id.clone(), s);
-                trades.push(t);
+                trades.to_mut().push(t);
             }
             _ => {}
         }
@@ -401,6 +406,7 @@ pub fn book_balance(draft: &Draft, index: usize) -> Option<i64> {
     for s in changed.into_values() {
         let (_, replayed) = holdings::replay(&s, &trades, jiff::civil::Date::MAX).ok()?;
         let ids: HashSet<_> = replayed.iter().map(|t| t.id.as_str()).collect();
+        let entries = Arc::make_mut(&mut entries);
         entries.retain(|t| !ids.contains(t.id.as_str()));
         entries.extend(replayed);
     }
@@ -416,10 +422,13 @@ pub fn book_balance(draft: &Draft, index: usize) -> Option<i64> {
             _ => None,
         })
         .max_by_key(|(day, _)| *day);
-    let current = journal::balance_on(&entries, account, day.0);
+    let current = journal::balance_on(entries.iter(), account, day.0);
     match previous {
-        Some((earlier, actual)) => actual
-            .checked_add(current.checked_sub(journal::balance_on(&entries, account, earlier.0))?),
+        Some((earlier, actual)) => actual.checked_add(current.checked_sub(journal::balance_on(
+            entries.iter(),
+            account,
+            earlier.0,
+        ))?),
         None => Some(current),
     }
 }

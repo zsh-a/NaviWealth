@@ -11,19 +11,6 @@ use std::{collections::BTreeMap, sync::Arc};
 use crate::features::health::{body_metrics, meals, measurements, wearable, weights};
 use navi_health::meal::{Day, DaySummary};
 
-fn bounds(today: Day, days: u16, scope: &Scope) -> Option<(Day, Day)> {
-    if days == 0 {
-        return None;
-    }
-    let mut first = today.plus_days(1 - i32::from(days));
-    let mut last = today;
-    if let Scope::Review { from, to } = scope {
-        first = first.max(from.parse().ok()?);
-        last = last.min(to.parse().ok()?);
-    }
-    (first <= last).then_some((first, last))
-}
-
 /// This is the same day-specific evidence rule used by the body detail:
 /// never estimate composition from a manually entered weight or today's profile.
 fn composition(day: Day, saved: Option<BodyMetrics>) -> Option<BodyDay> {
@@ -66,24 +53,13 @@ pub(super) fn series(
     today: Day,
 ) -> Option<HealthInput> {
     let spec = manifest.inputs.health.as_ref()?;
-    if !granted.contains(&Permission::ReadHealthSeries) || !scope.allows_health_series() {
+    if !granted.contains(&Permission::ReadHealthSeries) || !scope.is_general() {
         return None;
     }
-    Some(series_in_range(
-        spec,
-        bounds(today, spec.days, scope),
-        wearable::integration_source(manifest),
-    ))
-}
-
-/// Project only the already authorized interval; callers of the typed query
-/// validate the exact range before it reaches this shared projector.
-fn series_in_range(
-    spec: &HealthSpec,
-    range: Option<(Day, Day)>,
-    source: Option<&str>,
-) -> HealthInput {
-    HealthProjection::capture(spec, source).series(spec, range)
+    let range = scope
+        .read_window(today.0, spec.days)
+        .map(|range| (Day(*range.start()), Day(*range.end())));
+    HealthProjection::capture(spec, wearable::integration_source(manifest)).series(spec, range)
 }
 
 /// Only requested data sources are captured on the application thread.
@@ -127,7 +103,11 @@ impl HealthProjection {
         }
     }
 
-    pub(crate) fn series(&self, spec: &HealthSpec, range: Option<(Day, Day)>) -> HealthInput {
+    pub(crate) fn series(
+        &self,
+        spec: &HealthSpec,
+        range: Option<(Day, Day)>,
+    ) -> Option<HealthInput> {
         let range = range.filter(|(first, last)| first <= last);
         let nutrition = spec.series.contains(&HealthSeriesKind::Nutrition).then(|| {
             range.map_or_else(Vec::new, |(first, last)| {
@@ -198,6 +178,7 @@ impl HealthProjection {
             body,
             garmin,
         }
+        .filter(spec, range.map(|(first, last)| (first.0, last.0)))
     }
 }
 
@@ -208,11 +189,20 @@ pub(super) fn record(
     today: Day,
 ) -> Option<RecordInput> {
     let spec = manifest.inputs.health_records.as_ref()?;
-    if !granted.contains(&Permission::ReadHealthRecords) {
+    if !manifest
+        .permissions
+        .contains(&Permission::ReadHealthRecords)
+        || !granted.contains(&Permission::ReadHealthRecords)
+    {
         return None;
     }
-    let (first, last) = bounds(today, spec.days, scope)?;
-    let allowed = |day: Day| day >= first && day <= last;
+    let range = scope.read_window(today.0, spec.days)?;
+    let allowed = |day: Day| range.contains(&day.0);
+    let selected_day = |raw: &str| {
+        raw.parse::<Day>()
+            .ok()
+            .filter(|day| day.to_string() == raw && allowed(*day))
+    };
     match scope {
         Scope::Meal { id } if spec.kinds.contains(&HealthRecordKind::Meal) => {
             let meal = meals::get(id).filter(|meal| allowed(meal.day))?;
@@ -246,7 +236,7 @@ pub(super) fn record(
             })
         }
         Scope::Body { day } if spec.kinds.contains(&HealthRecordKind::Body) => {
-            let day = day.parse().ok().filter(|d| allowed(*d))?;
+            let day = selected_day(day)?;
             let weight = weights::on(day)?;
             let saved = body_metrics::on(day).map(|m| m.metrics);
             Some(RecordInput::Body {
@@ -257,7 +247,7 @@ pub(super) fn record(
             })
         }
         Scope::Garmin { day } if spec.kinds.contains(&HealthRecordKind::Garmin) => {
-            let day = day.parse().ok().filter(|d| allowed(*d))?;
+            let day = selected_day(day)?;
             Some(RecordInput::Garmin {
                 summary: garmin_day(day, wearable::on(day)?)?,
             })

@@ -10,7 +10,7 @@ use std::{
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use crate::{Page, PageRequest, io::civil, valid_extension_id};
+use crate::{MAX_SAFE_INTEGER, Page, PageRequest, io::civil, valid_extension_id};
 
 pub const MAX_PRIVATE_BYTES: usize = 1024 * 1024;
 pub const MAX_PRIVATE_ROWS: usize = 2048;
@@ -23,7 +23,6 @@ const MAX_INDEXES: usize = 8;
 const MAX_INDEX_FIELDS: usize = 4;
 const MAX_MIGRATIONS: usize = 16;
 const MAX_MIGRATION_STEPS: usize = 64;
-const SAFE_INTEGER: i64 = 9_007_199_254_740_991;
 
 /// Native-validated field values. Decimal strings preserve exact fractional
 /// digits and never pass through the JavaScript floating-point number type.
@@ -204,7 +203,7 @@ impl PrivateField {
                 .is_some_and(|v| v.chars().count() <= 256 && !v.chars().any(char::is_control)),
             PrivateFieldType::Integer => value
                 .as_i64()
-                .is_some_and(|v| (-SAFE_INTEGER..=SAFE_INTEGER).contains(&v)),
+                .is_some_and(|v| (-MAX_SAFE_INTEGER..=MAX_SAFE_INTEGER).contains(&v)),
             PrivateFieldType::Boolean => value.is_boolean(),
             PrivateFieldType::Day => value.as_str().is_some_and(|v| civil(v).is_some()),
             PrivateFieldType::Decimal => value.as_str().is_some_and(|v| decimal_parts(v).is_some()),

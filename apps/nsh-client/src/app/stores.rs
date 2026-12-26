@@ -7,6 +7,7 @@ pub(crate) const STORES: &[Store] = &[
     features::assistant::persistence::STORE,
     features::finance::RESEARCH,
     features::review::notes::STORE,
+    features::review::reading::storage::STORE,
     features::reminders::STORE,
     features::dining::STORE,
     features::goals::STORE,

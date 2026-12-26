@@ -10,7 +10,7 @@ test("Shared native calendar choice and profile date confirmation", async () => 
       colorScheme, reducedMotion: true, network: {},
       host: { params: { testMode: true } },
     });
-    const snap = (scope: string) => app.screenshot(`.nsh/v5-date-picker-${colorScheme}-${scope}.png`);
+    const snap = (scope: string) => app.screenshot(`.nsh/date-picker-${colorScheme}-${scope}.png`);
     await app.waitFor("text:跳到日期");
     expect(app.shows("text:/^选择 /")).toBe(false);
     await snap("records");
@@ -53,6 +53,7 @@ test("Shared native calendar choice and profile date confirmation", async () => 
     expect(app.layout(confirm)?.clipped).toBe(false);
     await snap("birth");
     await app.press(confirm);
+    await app.waitFor("task-sheet", { state: "gone" });
     await app.waitFor("label:出生日期");
     expect(app.value("label:出生日期")).toBe(chosen);
   }

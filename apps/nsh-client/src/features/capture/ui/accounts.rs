@@ -193,8 +193,8 @@ pub fn category_picker(
     let currency = navi_finance::currency::Currency::parse(&money.currency)
         .unwrap_or(navi_finance::currency::Currency::CNY);
     let selected = money.category.clone();
-    let categories: std::collections::BTreeSet<Account> = finance::accounts()
-        .into_iter()
+    let categories: std::collections::BTreeSet<Account> = finance::accounts_snapshot()
+        .iter()
         .filter(|a| a.kind() == kind)
         .map(|a| a.in_currency(currency))
         .collect();

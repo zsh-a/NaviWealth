@@ -1,5 +1,17 @@
 use super::*;
-use crate::Slot;
+use crate::{PrivateRowsResult, RecordsResult, Slot};
+use serde_json::json;
+
+fn check_command(
+    value: Value,
+    manifest: &Manifest,
+    grants: &[Permission],
+    inputs: &Inputs,
+) -> Result<(), String> {
+    let command: Command = serde_json::from_value(value).map_err(|e| e.to_string())?;
+    command.check_context(manifest, grants, inputs)
+}
+
 #[test]
 fn integration_status_and_actions_require_declared_owner_grant_and_scope() {
     let manifest = Manifest::parse(
@@ -51,72 +63,21 @@ fn integration_status_and_actions_require_declared_owner_grant_and_scope() {
         input: serde_json::json!({"text":"x".repeat(5000)}),
     };
     assert!(oversized.check_context(&manifest, &run, &inputs).is_err());
-    let action = Effect::Command {
-        command: Command::OpenIntegrationCredentials {},
-    };
-    assert!(
-        action
-            .check_context(&manifest, &run, &inputs, None)
-            .is_err()
-    );
-}
-
-fn parse_effect(
-    json: &str,
-    manifest: &Manifest,
-    grants: &[Permission],
-    _slot: Slot,
-) -> Result<Effect, String> {
-    let body: Value = serde_json::from_str(json).map_err(|e| e.to_string())?;
-    let effect: Effect =
-        serde_json::from_value(body["effect"].clone()).map_err(|e| e.to_string())?;
-    effect.check_permission(manifest, grants)?;
-    Ok(effect)
-}
-use serde_json::json;
-
-#[test]
-fn duplicate_native_page_commands_are_not_supported() {
-    for retired in [
-        json!({"type":"account-action","id":"资产:Cash","target":{"type":"native-detail"}}),
-        json!({"type":"holding-action","id":"fund","target":{"type":"native-detail"}}),
-        json!({"type":"asset-history-action","target":{"type":"native-detail","period":"all"}}),
-        json!({"type":"valuation-action","target":{"type":"native-detail"}}),
-        json!({"type":"open-native-asset-archive","kind":"archived-accounts"}),
-        json!({"type":"open-native-snapshots"}),
-    ] {
-        assert!(serde_json::from_value::<Command>(retired).is_err());
-    }
 }
 
 #[test]
-fn portfolio_quote_retry_and_missing_rate_require_accepted_current_action_and_grant() {
+fn portfolio_quote_retry_and_missing_rate_require_asset_scope_and_grant() {
     let manifest = Manifest::parse(
-            r#"{"id":"portfolio","name":"Portfolio","version":"1.0.0","api":"4","slots":["extension-page"],"page_tab":"assets","permissions":["read-portfolio"]}"#,
-        )
-        .unwrap();
-    let action = Interaction::Action {
-        id: "retry".into(),
-        payload: None,
-    };
-    let effects = [
-        Effect::Command {
-            command: Command::RetryPortfolioQuotes {},
-        },
-        Effect::Command {
-            command: Command::OpenMissingPortfolioRate {
-                currency: "HKD".into(),
-            },
-        },
-    ];
+        r#"{"id":"portfolio","name":"Portfolio","version":"1.0.0","api":"4","slots":["extension-page"],"page_tab":"assets","permissions":["read-portfolio"]}"#,
+    ).unwrap();
+    let grant = [Permission::ReadPortfolio];
     assert!(
         Command::OpenMissingPortfolioRate {
             currency: "CNY".into()
         }
-        .check_permission(&manifest, &[Permission::ReadPortfolio])
+        .check_permission(&manifest, &grant)
         .is_err()
     );
-    let grant = [Permission::ReadPortfolio];
     for (scope, allowed) in [
         (Scope::Page, true),
         (
@@ -137,23 +98,17 @@ fn portfolio_quote_retry_and_missing_rate_require_accepted_current_action_and_gr
             scope,
             ..Default::default()
         };
-        for effect in &effects {
+        for command in [
+            Command::RetryPortfolioQuotes {},
+            Command::OpenMissingPortfolioRate {
+                currency: "HKD".into(),
+            },
+        ] {
             assert_eq!(
-                effect
-                    .check_context(&manifest, &grant, &inputs, Some(&action))
-                    .is_ok(),
+                command.check_context(&manifest, &grant, &inputs).is_ok(),
                 allowed
             );
-            assert!(
-                effect
-                    .check_context(&manifest, &[], &inputs, Some(&action))
-                    .is_err()
-            );
-            assert!(
-                effect
-                    .check_context(&manifest, &grant, &inputs, None)
-                    .is_err()
-            );
+            assert!(command.check_context(&manifest, &[], &inputs).is_err());
         }
     }
 }
@@ -182,23 +137,6 @@ fn portfolio_query() -> Query {
     }
 }
 
-fn portfolio_value(day: &str) -> Value {
-    json!({
-        "day":day,"currency":"CNY","net_minor":"0","assets_minor":"0","debt_minor":"0",
-        "missing_currencies":[],"archived_account_count":0,"closed_holding_count":0,"quote_refresh":"idle","comparison":null,
-        "accounts":{"offset":0,"limit":16,"total":0,"items":[]},
-        "holdings":{"offset":0,"limit":16,"total":0,"items":[]},
-        "watchlist":[],
-        "debts":{"offset":0,"limit":16,"total":0,"items":[]},
-        "cash_subtotal":{"minor":null,"missing_currencies":[]},
-        "holdings_subtotal":{"minor":null,"missing_currencies":[]},
-        "debt_subtotal":{"minor":null,"missing_currencies":[]},
-        "has_values":false,
-        "unrealized":{"minor":null,"unavailable_count":0},
-        "allocation":{"total_minor":"0","debt_minor":"0","excluded_currencies":[],"negative_asset_accounts":0,"negative_balances":{},"by_type":[],"by_currency":[]}
-    })
-}
-
 fn review() -> Inputs {
     Inputs {
         today: "2026-12-06".into(),
@@ -211,21 +149,29 @@ fn review() -> Inputs {
 }
 
 #[test]
-fn private_query_and_transaction_use_only_declared_namespace_and_current_owner_action() {
+fn private_reads_and_writes_are_confined_to_the_declared_namespace() {
     let mut manifest = manifest();
-    let query = json!({"type":"query","id":"tasks","query":{
-        "type":"private-rows","table":"tasks","index":"by-day","equals":{"day":"2026-12-06"},
-        "page":{"offset":0,"limit":16},"descending":false
-    }});
-    assert!(
-        parse_effect(
-            &json!({"effect":query}).to_string(),
-            &manifest,
-            &[],
-            Slot::ExtensionPage
-        )
-        .is_err()
-    );
+    let page = Inputs {
+        scope: Scope::Page,
+        ..review()
+    };
+    let detail = Inputs {
+        scope: Scope::Holding {
+            id: "holding".into(),
+        },
+        ..review()
+    };
+    let query = |table: &str| Query::PrivateRows {
+        table: table.into(),
+        index: Some("by-day".into()),
+        equals: Map::from_iter([("day".into(), json!("2026-12-06"))]),
+        page: PageRequest {
+            offset: 0,
+            limit: 16,
+        },
+        descending: false,
+    };
+    assert!(query("tasks").check_context(&manifest, &[], &page).is_err());
     manifest.slots.push(Slot::HoldingDetails);
     manifest.private_data = Some(
         serde_json::from_value(json!({
@@ -235,116 +181,56 @@ fn private_query_and_transaction_use_only_declared_namespace_and_current_owner_a
         }))
         .unwrap(),
     );
-    assert!(manifest.check().is_ok());
-    let parse = |effect: Value| {
-        parse_effect(
-            &json!({"effect":effect}).to_string(),
-            &manifest,
-            &[],
-            Slot::ExtensionPage,
-        )
-    };
-    let parsed = parse(query.clone()).unwrap();
-    let mut inputs = Inputs {
-        scope: Scope::Page,
-        ..review()
-    };
-    assert!(parsed.check_context(&manifest, &[], &inputs, None).is_ok());
-    inputs.scope = Scope::Holding {
-        id: "holding".into(),
-    };
-    assert!(inputs.scope.allowed_for(&manifest, Slot::HoldingDetails));
-    assert!(parsed.check_context(&manifest, &[], &inputs, None).is_ok());
-    inputs.scope = Scope::Page;
-    let mut bad = query;
-    bad["query"]["table"] = json!("foreign");
-    assert!(parse(bad).is_err());
+    manifest.check().unwrap();
+    for inputs in [&page, &detail] {
+        query("tasks")
+            .check_context(&manifest, &[], inputs)
+            .unwrap();
+        assert!(
+            query("foreign")
+                .check_context(&manifest, &[], inputs)
+                .is_err()
+        );
+    }
+
     let row = json!({"id":"task-id","values":{"day":"2026-12-06","done":false}});
-    let result = Interaction::QueryResult {
-        id: "tasks".into(),
-        query: QueryKind::PrivateRows,
-        value: json!({
-            "table":"tasks","index":"by-day","equals":{"day":"2026-12-06"},"descending":false,
-            "page":{"offset":0,"limit":16,"total":1,"items":[row]}
-        }),
-    };
+    let mut result = json!({
+        "table":"tasks","index":"by-day","equals":{"day":"2026-12-06"},"descending":false,
+        "page":{"offset":0,"limit":16,"total":1,"items":[row]}
+    });
+    let schema = manifest.private_data.as_ref().unwrap();
+    serde_json::from_value::<PrivateRowsResult>(result.clone())
+        .unwrap()
+        .check(schema)
+        .unwrap();
+    result["page"]["items"][0]["values"]["day"] = json!("2026-12-05");
     assert!(
-        result
-            .check(&manifest, &[], &inputs, Slot::ExtensionPage)
-            .is_ok()
-    );
-    let mut detail_inputs = inputs.clone();
-    detail_inputs.scope = Scope::Holding {
-        id: "holding".into(),
-    };
-    assert!(
-        result
-            .check(&manifest, &[], &detail_inputs, Slot::HoldingDetails)
-            .is_ok()
-    );
-    let mut wrong = result.clone();
-    let Interaction::QueryResult { value, .. } = &mut wrong else {
-        panic!()
-    };
-    value["page"]["items"][0]["values"]["day"] = json!("2026-12-05");
-    assert!(
-        wrong
-            .check(&manifest, &[], &inputs, Slot::ExtensionPage)
+        serde_json::from_value::<PrivateRowsResult>(result)
+            .unwrap()
+            .check(schema)
             .is_err()
     );
-    let command = json!({"type":"command","command":{"type":"private-transaction","operations":[
+
+    let mut write = json!({"type":"private-transaction","operations":[
         {"type":"insert","table":"tasks","row":row}
-    ]}});
-    let command_effect = parse(command.clone()).unwrap();
-    assert!(
-        command_effect
-            .check_context(&manifest, &[], &inputs, None)
-            .is_err()
-    );
-    assert!(
-        command_effect
-            .check_context(&manifest, &[], &inputs, Some(&result))
-            .is_err()
-    );
-    let owner = Interaction::Action {
-        id: "insert".into(),
-        payload: None,
-    };
-    assert!(
-        command_effect
-            .check_context(&manifest, &[], &inputs, Some(&owner))
-            .is_ok()
-    );
-    assert!(
-        command_effect
-            .check_context(&manifest, &[], &detail_inputs, Some(&owner))
-            .is_err()
-    );
-    let mut wrong = command;
-    wrong["command"]["operations"][0]["row"]["values"]["unknown"] = json!(true);
-    assert!(parse(wrong).is_err());
-    assert!(manifest.private_data.take().is_some());
-    assert!(
-        result
-            .check(&manifest, &[], &inputs, Slot::ExtensionPage)
-            .is_err()
-    );
+    ]});
+    check_command(write.clone(), &manifest, &[], &page).unwrap();
+    assert!(check_command(write.clone(), &manifest, &[], &detail).is_err());
+    write["operations"][0]["row"]["values"]["unknown"] = json!(true);
+    assert!(check_command(write, &manifest, &[], &page).is_err());
 }
 
 #[test]
 fn spending_queries_are_date_and_scope_bounded() {
     let manifest = manifest();
     let inputs = review();
-    let query = |from: &str, to: &str| Effect::Query {
-        id: "q".into(),
-        query: Query::Spending {
-            from: from.into(),
-            to: to.into(),
-        },
+    let query = |from: &str, to: &str| Query::Spending {
+        from: from.into(),
+        to: to.into(),
     };
     assert!(
         query("2026-12-01", "2026-12-05")
-            .check_context(&manifest, &manifest.permissions, &inputs, None)
+            .check_context(&manifest, &manifest.permissions, &inputs)
             .is_ok()
     );
     for (from, to) in [
@@ -355,52 +241,46 @@ fn spending_queries_are_date_and_scope_bounded() {
     ] {
         assert!(
             query(from, to)
-                .check_context(&manifest, &manifest.permissions, &inputs, None)
+                .check_context(&manifest, &manifest.permissions, &inputs)
                 .is_err()
         );
     }
     let mut page = inputs.clone();
     page.scope = Scope::Page;
     assert!(
-        query("2026-11-25", "2026-12-06")
-            .check_context(&manifest, &manifest.permissions, &page, None)
+        query("2026-11-26", "2026-12-06")
+            .check_context(&manifest, &manifest.permissions, &page)
             .is_err()
     );
     assert!(
-        query("2026-11-26", "2026-12-06")
-            .check_context(&manifest, &manifest.permissions, &page, None)
+        query("2026-11-27", "2026-12-06")
+            .check_context(&manifest, &manifest.permissions, &page)
             .is_ok()
     );
     assert!(
         query("2026-12-01", "2026-12-05")
-            .check_context(&manifest, &[], &page, None)
+            .check_context(&manifest, &[], &page)
             .is_err()
     );
     page.scope = Scope::Account { id: "cash".into() };
     assert!(
         query("2026-12-01", "2026-12-05")
-            .check_context(&manifest, &manifest.permissions, &page, None)
+            .check_context(&manifest, &manifest.permissions, &page)
             .is_err()
     );
 }
 
 #[test]
-fn record_proposals_are_bounded_declared_and_require_a_direct_current_action() {
+fn record_proposals_check_batch_size_and_declared_kinds() {
     let manifest = manifest();
-    let inputs = review();
-    let action = Interaction::Action {
-        id: "set".into(),
-        payload: None,
+    let check = |records: Value, granted: &[Permission]| {
+        check_command(
+            json!({"type":"propose-records","records":records}),
+            &manifest,
+            granted,
+            &review(),
+        )
     };
-    let result = Interaction::QueryResult {
-        id: "q".into(),
-        query: QueryKind::Spending,
-        value: json!({}),
-    };
-    let parse = |value: Value, granted: &[Permission]| {
-        parse_effect(&value.to_string(), &manifest, granted, Slot::ReviewSections)
-    };
-    let output = |records: Value| json!({"effect":{"type":"command","command":{"type":"propose-records","records":records}}});
     let budget = json!({"kind":"budget","day":"2026-12-06","budget":{"monthly":"1.00"}});
     for records in [
         json!([]),
@@ -412,27 +292,10 @@ fn record_proposals_are_bounded_declared_and_require_a_direct_current_action() {
         json!(vec![budget.clone(); 11]),
         json!({"kind":"budget"}),
     ] {
-        assert!(parse(output(records), &manifest.permissions).is_err());
+        assert!(check(records, &manifest.permissions).is_err());
     }
-    assert!(parse(output(json!([budget])), &[Permission::ReadFinance]).is_err());
-    // The kernel validates declared kinds and size. Their owning domain
-    // parser, not this wire layer, determines semantic validity of amounts.
-    let effect = parse(output(json!([budget])), &manifest.permissions).unwrap();
-    assert!(
-        effect
-            .check_context(&manifest, &manifest.permissions, &inputs, None)
-            .is_err()
-    );
-    assert!(
-        effect
-            .check_context(&manifest, &manifest.permissions, &inputs, Some(&result))
-            .is_err()
-    );
-    assert!(
-        effect
-            .check_context(&manifest, &manifest.permissions, &inputs, Some(&action))
-            .is_ok()
-    );
+    assert!(check(json!([budget]), &[Permission::ReadFinance]).is_err());
+    check(json!([budget]), &manifest.permissions).unwrap();
 
     let mut manifest = manifest.clone();
     manifest.draft_kinds.clear();
@@ -456,12 +319,9 @@ fn health_queries_and_results_respect_inclusive_window_and_declared_series() {
         days: 40,
         series: vec![crate::HealthSeriesKind::Weight],
     });
-    let query = |from: &str, to: &str| Effect::Query {
-        id: "health".into(),
-        query: Query::Health {
-            from: from.into(),
-            to: to.into(),
-        },
+    let query = |from: &str, to: &str| Query::Health {
+        from: from.into(),
+        to: to.into(),
     };
     let mut inputs = Inputs {
         scope: Scope::Page,
@@ -484,93 +344,61 @@ fn health_queries_and_results_respect_inclusive_window_and_declared_series() {
     ] {
         assert!(
             query(from, to)
-                .check_context(&manifest, &manifest.permissions, &inputs, None)
+                .check_context(&manifest, &manifest.permissions, &inputs)
                 .is_err()
         );
     }
     assert!(
         query("2026-10-28", "2026-10-28")
-            .check_context(&manifest, &manifest.permissions, &inputs, None)
+            .check_context(&manifest, &manifest.permissions, &inputs)
             .is_ok()
     );
     assert!(
         query("2026-11-06", "2026-12-06")
-            .check_context(&manifest, &manifest.permissions, &inputs, None)
+            .check_context(&manifest, &manifest.permissions, &inputs)
             .is_ok()
     );
     assert!(
         query("2026-12-01", "2026-12-06")
-            .check_context(&manifest, &[Permission::ReadFinance], &inputs, None)
+            .check_context(&manifest, &[Permission::ReadFinance], &inputs)
             .is_err()
     );
     inputs.scope = review().scope;
     assert!(
         query("2026-12-01", "2026-12-06")
-            .check_context(&manifest, &manifest.permissions, &inputs, None)
+            .check_context(&manifest, &manifest.permissions, &inputs)
             .is_err()
     );
     assert!(
         query("2026-12-01", "2026-12-05")
-            .check_context(&manifest, &manifest.permissions, &inputs, None)
+            .check_context(&manifest, &manifest.permissions, &inputs)
             .is_ok()
     );
-    let response = |series: Value| Interaction::QueryResult {
-        id: "health".into(),
-        query: QueryKind::Health,
-        value: json!({"from":"2026-12-01","to":"2026-12-05","series":series}),
+    let spec = manifest.inputs.health.as_ref().unwrap();
+    let dates = Some(("2026-12-01".parse().unwrap(), "2026-12-05".parse().unwrap()));
+    let filter = |series: Value| {
+        serde_json::from_value::<crate::HealthInput>(series)
+            .unwrap()
+            .filter(spec, dates)
     };
-    assert!(
-        response(json!({"weight":[{"day":"2026-12-03","kg":72.0}]}))
-            .check(
-                &manifest,
-                &manifest.permissions,
-                &inputs,
-                Slot::ReviewSections
-            )
-            .is_ok()
-    );
-    assert!(
-        response(json!({}))
-            .check(
-                &manifest,
-                &manifest.permissions,
-                &inputs,
-                Slot::ReviewSections
-            )
-            .is_ok()
-    );
-    for series in [
-        json!({"weight":[{"day":"2026-12-06","kg":72.0}]}),
-        json!({"weight":[{"day":"2026-12-03","kg":0}]}),
-        json!({"nutrition":[]}),
-    ] {
-        assert!(
-            response(series)
-                .check(
-                    &manifest,
-                    &manifest.permissions,
-                    &inputs,
-                    Slot::ReviewSections
-                )
-                .is_err()
-        );
-    }
-    assert!(
-        response(json!({"weight":[]}))
-            .check(
-                &manifest,
-                &[Permission::ReadFinance],
-                &inputs,
-                Slot::ReviewSections
-            )
-            .is_err()
-    );
+    let result = filter(json!({"weight":[
+        {"day":"2026-12-03","kg":72.0},
+        {"day":"2026-12-06","kg":72.0},
+        {"day":"2026-12-04","kg":0}
+    ], "nutrition":[]}))
+    .unwrap();
+    assert!(result.nutrition.is_none());
+    let weight = result.weight.unwrap();
+    assert_eq!(weight.len(), 1);
+    assert_eq!(weight[0].day, "2026-12-03");
+    assert!(filter(json!({})).is_none());
+    assert!(filter(json!({"nutrition":[]})).is_none());
     inputs.scope = Scope::Body {
         day: "2026-12-06".into(),
     };
     assert!(
         query("2026-12-01", "2026-12-05")
-            .check_context(&manifest, &manifest.permissions, &inputs, None)
+            .check_context(&manifest, &manifest.permissions, &inputs)
             .is_err()
     );
 }
@@ -599,9 +427,9 @@ fn feature_scope_keeps_page_read_grants_and_own_route_actions() {
         },
         ..review()
     };
-    assert!(inputs.scope.allowed_for(&manifest, Slot::ExtensionPage));
-    assert!(inputs.scope.allows_health_series());
-    assert!(!inputs.scope.allowed_for(&manifest, Slot::ReviewSections));
+    assert!(inputs.scope.matches(Slot::ExtensionPage));
+    assert!(inputs.scope.is_general());
+    assert!(!inputs.scope.matches(Slot::ReviewSections));
     for query in [
         Query::Health {
             from: "2026-12-01".into(),
@@ -613,177 +441,76 @@ fn feature_scope_keeps_page_read_grants_and_own_route_actions() {
         },
         portfolio_query(),
     ] {
-        let effect = Effect::Query {
-            id: "query".into(),
-            query,
-        };
-        assert!(
-            effect
-                .check_context(&manifest, &manifest.permissions, &inputs, None)
-                .is_ok()
-        );
-        assert!(effect.check_context(&manifest, &[], &inputs, None).is_err());
+        query
+            .check_context(&manifest, &manifest.permissions, &inputs)
+            .unwrap();
+        assert!(query.check_context(&manifest, &[], &inputs).is_err());
     }
 
-    let parse = |route: &str, params: Value| {
-        parse_effect(
-            &json!({"effect":{"type":"command","command":{
-                "type":"open-page","route":route,"params":params
-            }}})
-            .to_string(),
+    let open = |route: &str, params: Value| {
+        check_command(
+            json!({"type":"open-page","route":route,"params":params}),
             &manifest,
             &[],
-            Slot::ExtensionPage,
+            &inputs,
         )
     };
-    assert!(parse("foreign", json!({"day":"2026-12-06"})).is_err());
-    assert!(parse("detail", json!({})).is_err());
-    assert!(parse("detail", json!({"day":"2026-12-32"})).is_err());
-    let command = parse("detail", json!({"day":"2026-12-06"})).unwrap();
-    let event = Interaction::Action {
-        id: "open".into(),
-        payload: None,
-    };
-    let reply = Interaction::QueryResult {
-        id: "query".into(),
-        query: QueryKind::Portfolio,
-        value: json!({}),
-    };
-    assert!(
-        command
-            .check_context(&manifest, &[], &inputs, Some(&event))
-            .is_ok()
-    );
-    assert!(
-        command
-            .check_context(&manifest, &[], &inputs, Some(&reply))
-            .is_err()
-    );
-    assert!(
-        command
-            .check_context(&manifest, &[], &inputs, None)
-            .is_err()
-    );
+    assert!(open("foreign", json!({"day":"2026-12-06"})).is_err());
+    assert!(open("detail", json!({})).is_err());
+    assert!(open("detail", json!({"day":"2026-12-32"})).is_err());
+    open("detail", json!({"day":"2026-12-06"})).unwrap();
 }
 
 #[test]
-fn portfolio_query_and_response_need_current_scope_and_exact_grant() {
+fn portfolio_requires_current_scope_and_exact_grant() {
     let mut manifest = manifest();
     manifest.permissions.push(Permission::ReadPortfolio);
-    let effect = Effect::Query {
-        id: "portfolio".into(),
-        query: portfolio_query(),
-    };
-    assert_eq!(portfolio_query().kind(), QueryKind::Portfolio);
-    let parse = |grant: &[Permission]| {
-        parse_effect(
-            &json!({"effect":effect}).to_string(),
-            &manifest,
-            grant,
-            Slot::ExtensionPage,
-        )
-    };
-    assert!(parse(&[Permission::ReadPortfolio]).is_ok());
-    assert!(parse(&[Permission::ReadFinance]).is_err());
-    let response = Interaction::QueryResult {
-        id: "portfolio".into(),
-        query: QueryKind::Portfolio,
-        value: portfolio_value("2026-12-06"),
-    };
-    let mut inputs = review();
-    assert!(
-        effect
-            .check_context(&manifest, &manifest.permissions, &inputs, None)
-            .is_err()
-    );
-    assert!(
-        response
-            .check(
-                &manifest,
-                &manifest.permissions,
-                &inputs,
-                Slot::ReviewSections
-            )
-            .is_err()
-    );
-    inputs.scope = Scope::Page;
-    assert!(
-        effect
-            .check_context(&manifest, &[Permission::ReadPortfolio], &inputs, None)
-            .is_ok()
-    );
-    assert!(
-        response
-            .check(
-                &manifest,
-                &[Permission::ReadPortfolio],
-                &inputs,
-                Slot::ExtensionPage
-            )
-            .is_ok()
-    );
-    // A generic finance grant must not authorize a current portfolio result.
-    assert!(
-        response
-            .check(
-                &manifest,
-                &[Permission::ReadFinance],
-                &inputs,
-                Slot::ExtensionPage
-            )
-            .is_err()
-    );
-    inputs.scope = Scope::Holding { id: "one".into() };
-    assert!(
-        effect
-            .check_context(&manifest, &manifest.permissions, &inputs, None)
-            .is_err()
-    );
-    inputs.scope = Scope::Tab {
-        tab: crate::PageTab::Assets,
-    };
-    assert!(
-        effect
-            .check_context(&manifest, &manifest.permissions, &inputs, None)
-            .is_ok()
-    );
-    assert!(
-        response
-            .check(
-                &manifest,
-                &manifest.permissions,
-                &inputs,
-                Slot::ExtensionPage
-            )
-            .is_ok()
-    );
-    // A grant absent from the manifest is never enough.
+    let query = portfolio_query();
+    let grant = [Permission::ReadPortfolio];
+    assert_eq!(query.kind(), QueryKind::Portfolio);
+    for (scope, allowed) in [
+        (review().scope, false),
+        (Scope::Page, true),
+        (Scope::Holding { id: "one".into() }, false),
+        (
+            Scope::Tab {
+                tab: crate::PageTab::Assets,
+            },
+            true,
+        ),
+    ] {
+        let inputs = Inputs { scope, ..review() };
+        assert_eq!(
+            query.check_context(&manifest, &grant, &inputs).is_ok(),
+            allowed
+        );
+        assert!(
+            query
+                .check_context(&manifest, &[Permission::ReadFinance], &inputs)
+                .is_err()
+        );
+    }
     manifest
         .permissions
-        .retain(|grant| *grant != Permission::ReadPortfolio);
-    assert!(
-        response
-            .check(
-                &manifest,
-                &[Permission::ReadPortfolio],
-                &inputs,
-                Slot::ExtensionPage
-            )
-            .is_err()
-    );
+        .retain(|p| *p != Permission::ReadPortfolio);
+    let inputs = Inputs {
+        scope: Scope::Page,
+        ..review()
+    };
+    assert!(query.check_context(&manifest, &grant, &inputs).is_err());
 }
 
 #[test]
-fn portfolio_page_request_breaks_old_unit_shape_and_restricts_limit() {
+fn portfolio_requires_three_bounded_pages() {
     let mut manifest = manifest();
     manifest.permissions.push(Permission::ReadPortfolio);
+    let inputs = Inputs {
+        scope: Scope::Page,
+        ..review()
+    };
     let parse = |query: Value| {
-        parse_effect(
-            &json!({"effect":{"type":"query","id":"portfolio","query":query}}).to_string(),
-            &manifest,
-            &manifest.permissions,
-            Slot::ExtensionPage,
-        )
+        let query: Query = serde_json::from_value(query).map_err(|e| e.to_string())?;
+        query.check_context(&manifest, &manifest.permissions, &inputs)
     };
     assert!(parse(json!({"type":"portfolio"})).is_err());
     for offset in [0, u32::MAX] {
@@ -823,12 +550,9 @@ fn portfolio_history_authorization_is_independent_and_civil_date_bounded() {
     assert!(manifest.check().is_err());
     manifest.inputs.portfolio_history_days = Some(100);
     assert!(manifest.check().is_ok());
-    let query = |from: &str, to: &str| Effect::Query {
-        id: "history".into(),
-        query: Query::PortfolioHistory {
-            from: from.into(),
-            to: to.into(),
-        },
+    let query = |from: &str, to: &str| Query::PortfolioHistory {
+        from: from.into(),
+        to: to.into(),
     };
     let mut inputs = Inputs {
         scope: Scope::Page,
@@ -842,11 +566,10 @@ fn portfolio_history_authorization_is_independent_and_civil_date_bounded() {
         .kind(),
         QueryKind::PortfolioHistory
     );
-    // 100 inclusive authorized days end on 2026-12-06. A request may use the full
-    // granted window, not just the old 90-day request cap.
+    // The 100-day grant includes both endpoints.
     assert!(
         query("2026-08-29", "2026-08-29")
-            .check_context(&manifest, &manifest.permissions, &inputs, None)
+            .check_context(&manifest, &manifest.permissions, &inputs)
             .is_ok()
     );
     for (from, to) in [
@@ -857,86 +580,45 @@ fn portfolio_history_authorization_is_independent_and_civil_date_bounded() {
     ] {
         assert!(
             query(from, to)
-                .check_context(&manifest, &manifest.permissions, &inputs, None)
+                .check_context(&manifest, &manifest.permissions, &inputs)
                 .is_err()
         );
     }
     assert!(
         query("2026-08-29", "2026-12-06")
-            .check_context(
-                &manifest,
-                &[Permission::ReadPortfolioHistory],
-                &inputs,
-                None
-            )
+            .check_context(&manifest, &[Permission::ReadPortfolioHistory], &inputs)
             .is_ok()
     );
     manifest.inputs.portfolio_history_days = Some(366);
     assert!(
         query("2025-12-06", "2026-12-06")
-            .check_context(&manifest, &manifest.permissions, &inputs, None)
+            .check_context(&manifest, &manifest.permissions, &inputs)
             .is_ok()
     );
     assert!(
         query("2025-12-05", "2026-12-06")
-            .check_context(&manifest, &manifest.permissions, &inputs, None)
+            .check_context(&manifest, &manifest.permissions, &inputs)
             .is_err()
     );
     assert!(
         query("2026-12-06", "2026-12-06")
-            .check_context(&manifest, &[Permission::ReadPortfolio], &inputs, None)
+            .check_context(&manifest, &[Permission::ReadPortfolio], &inputs)
             .is_err()
     );
     inputs.scope = review().scope;
     assert!(
         query("2026-12-01", "2026-12-05")
-            .check_context(&manifest, &manifest.permissions, &inputs, None)
+            .check_context(&manifest, &manifest.permissions, &inputs)
             .is_ok()
     );
     assert!(
         query("2026-11-30", "2026-12-05")
-            .check_context(&manifest, &manifest.permissions, &inputs, None)
+            .check_context(&manifest, &manifest.permissions, &inputs)
             .is_err()
     );
     assert!(
         query("2026-12-01", "2026-12-06")
-            .check_context(&manifest, &manifest.permissions, &inputs, None)
-            .is_err()
-    );
-    let result = |day: &str| Interaction::QueryResult {
-        id: "history".into(),
-        query: QueryKind::PortfolioHistory,
-        value: json!({"from":day,"to":day,"currency":"CNY","basis":"estimated",
-                "points":[{"day":day,"net_minor":null,"missing_currencies":[],"status":"unavailable"}]}),
-    };
-    assert!(
-        result("2026-12-04")
-            .check(
-                &manifest,
-                &[Permission::ReadPortfolioHistory],
-                &inputs,
-                Slot::ReviewSections
-            )
-            .is_ok()
-    );
-    assert!(
-        result("2026-12-06")
-            .check(
-                &manifest,
-                &[Permission::ReadPortfolioHistory],
-                &inputs,
-                Slot::ReviewSections
-            )
-            .is_err()
-    );
-    assert!(
-        result("2026-12-04")
-            .check(
-                &manifest,
-                &[Permission::ReadPortfolio],
-                &inputs,
-                Slot::ReviewSections
-            )
+            .check_context(&manifest, &manifest.permissions, &inputs)
             .is_err()
     );
     inputs.scope = Scope::Holding {
@@ -944,7 +626,7 @@ fn portfolio_history_authorization_is_independent_and_civil_date_bounded() {
     };
     assert!(
         query("2026-12-04", "2026-12-04")
-            .check_context(&manifest, &manifest.permissions, &inputs, None)
+            .check_context(&manifest, &manifest.permissions, &inputs)
             .is_err()
     );
     manifest
@@ -954,7 +636,7 @@ fn portfolio_history_authorization_is_independent_and_civil_date_bounded() {
 }
 
 #[test]
-fn native_asset_tools_are_closed_enum_and_require_owner_action_and_portfolio_grant() {
+fn asset_tools_require_a_known_target_and_portfolio_grant() {
     let mut manifest = manifest();
     manifest.permissions.push(Permission::ReadPortfolio);
     let inputs = Inputs {
@@ -962,12 +644,11 @@ fn native_asset_tools_are_closed_enum_and_require_owner_action_and_portfolio_gra
         ..review()
     };
     let parse = |tool: &str, granted: &[Permission]| {
-        parse_effect(
-            &json!({"effect":{"type":"command","command":{"type":"open-asset-tool","tool":tool}}})
-                .to_string(),
+        check_command(
+            json!({"type":"open-asset-tool","tool":tool}),
             &manifest,
             granted,
-            Slot::ExtensionPage,
+            &inputs,
         )
     };
     for tool in [
@@ -979,26 +660,8 @@ fn native_asset_tools_are_closed_enum_and_require_owner_action_and_portfolio_gra
         "create-debt",
         "refresh-quotes",
     ] {
-        let effect = parse(tool, &manifest.permissions).unwrap();
+        parse(tool, &manifest.permissions).unwrap();
         assert!(parse(tool, &[Permission::ReadPortfolioHistory]).is_err());
-        assert!(
-            effect
-                .check_context(&manifest, &manifest.permissions, &inputs, None)
-                .is_err()
-        );
-        assert!(
-            effect
-                .check_context(
-                    &manifest,
-                    &manifest.permissions,
-                    &inputs,
-                    Some(&Interaction::Action {
-                        id: "open".into(),
-                        payload: None
-                    })
-                )
-                .is_ok()
-        );
     }
     assert!(parse("settings", &manifest.permissions).is_err());
     assert!(parse("route:assistant", &manifest.permissions).is_err());
@@ -1021,48 +684,45 @@ fn record_query_and_response_are_bounded_by_grant_kinds_window_and_review_scope(
         ..review()
     };
     let query =
-        |from: &str, to: &str, kinds: Vec<RecordType>, search: Option<String>| Effect::Query {
-            id: "records".into(),
-            query: Query::Records {
-                from: from.into(),
-                to: to.into(),
-                kinds,
-                search,
-                weights_only: false,
-                money: None,
-                page: PageRequest {
-                    offset: 0,
-                    limit: 16,
-                },
+        |from: &str, to: &str, kinds: Vec<RecordType>, search: Option<String>| Query::Records {
+            from: from.into(),
+            to: to.into(),
+            kinds,
+            search,
+            weights_only: false,
+            money: None,
+            page: PageRequest {
+                offset: 0,
+                limit: 16,
             },
         };
     let selected = vec![RecordType::Weight];
     let within_history = query("2016-11-29", "2026-12-06", selected.clone(), None);
     assert!(
         within_history
-            .check_context(&manifest, &grant, &inputs, None)
+            .check_context(&manifest, &grant, &inputs)
             .is_ok()
     );
     assert!(
         query("2016-11-28", "2026-12-06", selected.clone(), None)
-            .check_context(&manifest, &grant, &inputs, None)
+            .check_context(&manifest, &grant, &inputs)
             .is_err()
     );
     let mut narrower = manifest.clone();
     narrower.inputs.records.as_mut().unwrap().days = 366;
     assert!(
         within_history
-            .check_context(&narrower, &grant, &inputs, None)
+            .check_context(&narrower, &grant, &inputs)
             .is_err()
     );
     assert!(
         query("2025-12-06", "2026-12-06", selected.clone(), None)
-            .check_context(&narrower, &grant, &inputs, None)
+            .check_context(&narrower, &grant, &inputs)
             .is_ok()
     );
     assert!(
         query("2026-12-06", "2026-12-07", selected.clone(), None)
-            .check_context(&manifest, &grant, &inputs, None)
+            .check_context(&manifest, &grant, &inputs)
             .is_err()
     );
     assert!(
@@ -1072,13 +732,13 @@ fn record_query_and_response_are_bounded_by_grant_kinds_window_and_review_scope(
             selected.clone(),
             Some("字".repeat(120))
         )
-        .check_context(&manifest, &grant, &inputs, None)
+        .check_context(&manifest, &grant, &inputs)
         .is_ok()
     );
     for search in ["字".repeat(121), "line\nbreak".into()] {
         assert!(
             query("2026-12-06", "2026-12-06", selected.clone(), Some(search))
-                .check_context(&manifest, &grant, &inputs, None)
+                .check_context(&manifest, &grant, &inputs)
                 .is_err()
         );
     }
@@ -1089,107 +749,59 @@ fn record_query_and_response_are_bounded_by_grant_kinds_window_and_review_scope(
     ] {
         assert!(
             query("2026-12-06", "2026-12-06", kinds, None)
-                .check_context(&manifest, &grant, &inputs, None)
+                .check_context(&manifest, &grant, &inputs)
                 .is_err()
         );
     }
     assert!(
         query("2026-12-06", "2026-12-06", selected.clone(), None)
-            .check_context(&manifest, &[Permission::ReadHealthSeries], &inputs, None)
+            .check_context(&manifest, &[Permission::ReadHealthSeries], &inputs)
             .is_err()
     );
 
     let mut inputs = review();
     assert!(
         query("2026-12-01", "2026-12-05", selected.clone(), None)
-            .check_context(&manifest, &grant, &inputs, None)
+            .check_context(&manifest, &grant, &inputs)
             .is_ok()
     );
     assert!(
         query("2026-11-30", "2026-12-05", selected.clone(), None)
-            .check_context(&manifest, &grant, &inputs, None)
+            .check_context(&manifest, &grant, &inputs)
             .is_err()
     );
     assert!(
         query("2026-12-01", "2026-12-06", selected.clone(), None)
-            .check_context(&manifest, &grant, &inputs, None)
+            .check_context(&manifest, &grant, &inputs)
             .is_err()
     );
-    let row = |day: &str| {
-        json!({"record":{"kind":"weight","id":day,"day":day},"time":null,
-            "title":"Weight","summary":{"type":"weight","kg":72.0},"actions":["open"]})
+    let result = |kind: RecordType, day: &str| {
+        serde_json::from_value::<RecordsResult>(json!({
+            "from":"2026-12-01","to":"2026-12-05","kinds":[kind],
+            "page":{"offset":0,"limit":16,"total":1,"items":[{
+                "record":{"kind":"weight","id":day,"day":day},"time":null,
+                "title":"Weight","summary":{"type":"weight","kg":72.0},"actions":["open"]
+            }]}
+        }))
+        .unwrap()
     };
-    let result =
-        |from: &str, to: &str, kinds: &[RecordType], record: Value| Interaction::QueryResult {
-            id: "records".into(),
-            query: QueryKind::Records,
-            value: json!({"from":from,"to":to,"kinds":kinds,
-                "page":{"offset":0,"limit":16,"total":1,"items":[record]}}),
-        };
-    let history_inputs = Inputs {
-        scope: Scope::Page,
-        ..review()
+    result(RecordType::Weight, "2026-12-03").check().unwrap();
+    assert!(result(RecordType::Weight, "2026-12-06").check().is_err());
+    assert!(result(RecordType::Meal, "2026-12-03").check().is_err());
+
+    let single = |day: &str| Query::Record {
+        record: RecordRef {
+            kind: RecordType::Weight,
+            day: day.into(),
+            id: day.into(),
+        },
     };
-    let history_result = result("2016-11-29", "2026-12-06", &selected, row("2016-11-29"));
-    assert!(
-        history_result
-            .check(&manifest, &grant, &history_inputs, Slot::ExtensionPage)
-            .is_ok()
-    );
-    assert!(
-        history_result
-            .check(&narrower, &grant, &history_inputs, Slot::ExtensionPage)
-            .is_err()
-    );
-    assert!(
-        result("2016-11-28", "2026-12-06", &selected, row("2016-11-29"))
-            .check(&manifest, &grant, &history_inputs, Slot::ExtensionPage)
-            .is_err()
-    );
-    let allowed = result("2026-12-01", "2026-12-05", &selected, row("2026-12-03"));
-    assert!(
-        allowed
-            .check(&manifest, &grant, &inputs, Slot::ReviewSections)
-            .is_ok()
-    );
-    assert!(
-        allowed
-            .check(&manifest, &[], &inputs, Slot::ReviewSections)
-            .is_err()
-    );
-    assert!(
-        result("2026-12-01", "2026-12-06", &selected, row("2026-12-06"))
-            .check(&manifest, &grant, &inputs, Slot::ReviewSections)
-            .is_err()
-    );
-    assert!(
-        result("2026-12-01", "2026-12-05", &selected, row("2026-12-06"))
-            .check(&manifest, &grant, &inputs, Slot::ReviewSections)
-            .is_err()
-    );
-    assert!(
-        result(
-            "2026-12-01",
-            "2026-12-05",
-            &[RecordType::Meal],
-            row("2026-12-03")
-        )
-        .check(&manifest, &grant, &inputs, Slot::ReviewSections)
-        .is_err()
-    );
-    let single = |day: &str| Interaction::QueryResult {
-        id: "record".into(),
-        query: QueryKind::Record,
-        value: row(day),
-    };
-    assert!(
-        single("2026-12-03")
-            .check(&manifest, &grant, &inputs, Slot::ReviewSections)
-            .is_ok()
-    );
+    single("2026-12-03")
+        .check_context(&manifest, &grant, &inputs)
+        .unwrap();
     assert!(
         single("2026-12-06")
-            .check(&manifest, &grant, &inputs, Slot::ReviewSections)
+            .check_context(&manifest, &grant, &inputs)
             .is_err()
     );
     inputs.scope = Scope::Holding {
@@ -1197,7 +809,7 @@ fn record_query_and_response_are_bounded_by_grant_kinds_window_and_review_scope(
     };
     assert!(
         single("2026-12-03")
-            .check(&manifest, &grant, &inputs, Slot::HoldingDetails)
+            .check_context(&manifest, &grant, &inputs)
             .is_err()
     );
     manifest
@@ -1207,7 +819,7 @@ fn record_query_and_response_are_bounded_by_grant_kinds_window_and_review_scope(
 }
 
 #[test]
-fn record_action_requires_read_grant_direct_owner_action_and_exact_available_kind_scope() {
+fn record_action_requires_grant_kind_and_selected_period() {
     let mut manifest = manifest();
     manifest.permissions.push(Permission::ReadRecords);
     manifest.inputs.records = Some(crate::RecordReadSpec {
@@ -1222,60 +834,25 @@ fn record_action_requires_read_grant_direct_owner_action_and_exact_available_kin
     });
     let grant = [Permission::ReadRecords];
     let inputs = review();
-    let action = Interaction::Action {
-        id: "row".into(),
-        payload: None,
-    };
     let parse = |record: Value, action: &str, granted: &[Permission]| {
-        parse_effect(
-            &json!({"effect":{"type":"command","command":{"type":"record-action","record":record,"action":action}}}).to_string(),
-            &manifest,granted,Slot::ReviewSections,
+        check_command(
+            json!({"type":"record-action","record":record,"action":action}),
+            &manifest,
+            granted,
+            &inputs,
         )
     };
     let weight = json!({"kind":"weight","id":"2026-12-04","day":"2026-12-04"});
-    let allowed = parse(weight.clone(), "edit", &grant).unwrap();
-    assert!(
-        allowed
-            .check_context(&manifest, &grant, &inputs, Some(&action))
-            .is_ok()
-    );
-    assert!(
-        allowed
-            .check_context(&manifest, &grant, &inputs, None)
-            .is_err()
-    );
-    assert!(
-        allowed
-            .check_context(&manifest, &[], &inputs, Some(&action))
-            .is_err()
-    );
+    parse(weight.clone(), "edit", &grant).unwrap();
+    assert!(parse(weight.clone(), "edit", &[]).is_err());
     assert!(parse(weight.clone(), "review", &grant).is_err());
     assert!(parse(weight.clone(), "discard", &grant).is_err());
     let draft = json!({"kind":"draft","id":"draft-1","day":"2026-12-04"});
-    let discard = parse(draft.clone(), "discard", &grant).unwrap();
-    assert!(
-        discard
-            .check_context(&manifest, &grant, &inputs, Some(&action))
-            .is_ok()
-    );
-    assert!(
-        discard
-            .check_context(&manifest, &grant, &inputs, None)
-            .is_err()
-    );
+    parse(draft.clone(), "discard", &grant).unwrap();
     assert!(parse(draft, "discard", &[]).is_err());
-    assert!(parse(weight.clone(), "delete", &[]).is_err());
-    let tomorrow = parse(
-        json!({"kind":"weight","id":"2026-12-06","day":"2026-12-06"}),
-        "open",
-        &grant,
-    )
-    .unwrap();
-    assert!(
-        tomorrow
-            .check_context(&manifest, &grant, &inputs, Some(&action))
-            .is_err()
-    );
+    assert!(parse(weight, "delete", &[]).is_err());
+    let tomorrow = json!({"kind":"weight","id":"2026-12-06","day":"2026-12-06"});
+    assert!(parse(tomorrow, "open", &grant).is_err());
     for (record, verb) in [
         (
             json!({"kind":"garmin","id":"2026-12-04","day":"2026-12-04"}),
@@ -1303,56 +880,27 @@ fn record_action_requires_read_grant_direct_owner_action_and_exact_available_kin
 }
 
 #[test]
-fn portfolio_navigation_commands_need_read_portfolio_and_current_owner_action() {
+fn portfolio_navigation_requires_a_valid_identity_and_grant() {
     let mut manifest = manifest();
     manifest.permissions.push(Permission::ReadPortfolio);
     let inputs = Inputs {
         scope: Scope::Page,
         ..review()
     };
-    let action = Interaction::Action {
-        id: "open".into(),
-        payload: None,
-    };
-    let response = Interaction::QueryResult {
-        id: "portfolio".into(),
-        query: QueryKind::Portfolio,
-        value: json!({}),
-    };
     for kind in ["open-account", "open-holding"] {
-        let parse = |id: &str, grants: &[Permission], storage: Option<Value>| {
-            let mut output = json!({"effect":{"type":"command","command":{"type":kind,"id":id}}});
-            if let Some(storage) = storage {
-                output["storage"] = storage;
-            }
-            parse_effect(&output.to_string(), &manifest, grants, Slot::ExtensionPage)
+        let open = |id: &str, grants: &[Permission]| {
+            check_command(json!({"type":kind,"id":id}), &manifest, grants, &inputs)
         };
-        for invalid in [
-            "",
-            " cash",
-            "cash ",
-            "cash
-",
-            &"x".repeat(181),
-        ] {
-            assert!(parse(invalid, &manifest.permissions, None).is_err());
+        for invalid in ["", " cash", "cash ", "cash\n", &"x".repeat(181)] {
+            assert!(open(invalid, &manifest.permissions).is_err());
         }
-        assert!(parse("资产:银行卡", &[Permission::ReadFinance], None).is_err());
-        let effect = parse("资产:银行卡", &manifest.permissions, None).unwrap();
+        assert!(open("资产:银行卡", &[Permission::ReadFinance]).is_err());
+        open("资产:银行卡", &manifest.permissions).unwrap();
         assert!(
-            effect
-                .check_context(&manifest, &manifest.permissions, &inputs, Some(&action))
-                .is_ok()
-        );
-        assert!(
-            effect
-                .check_context(&manifest, &manifest.permissions, &inputs, Some(&response))
-                .is_err()
-        );
-        assert!(
-            effect
-                .check_context(&manifest, &manifest.permissions, &inputs, None)
-                .is_err()
+            serde_json::from_value::<Command>(json!({
+                "type":kind,"id":"资产:银行卡","storage":{}
+            }))
+            .is_err()
         );
     }
 }

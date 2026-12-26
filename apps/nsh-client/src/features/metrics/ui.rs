@@ -2,7 +2,7 @@
 use super::{Domain, Metric, Span, Spec};
 use crate::{
     i18n::catalog::copy,
-    shell::nav::{self, RecordsFocus},
+    shell::nav::{self, RecordFocus},
 };
 
 impl Spec {
@@ -24,8 +24,8 @@ impl Spec {
         let currency = self.currency?;
         match self.metric {
             Metric::Spending => {
-                let categories = ledger::accounts()
-                    .into_iter()
+                let categories = ledger::accounts_snapshot()
+                    .iter()
                     .filter(|a| a.kind() == AccountKind::Expenses)
                     .map(|a| a.in_currency(currency))
                     .chain(self.expense_category.clone())
@@ -91,11 +91,11 @@ impl Spec {
 
     pub fn open_day(&self, day: navi_health::meal::Day) {
         let filter = match self.metric.domain() {
-            Domain::Money | Domain::Assets => RecordsFocus::Transactions,
-            Domain::Meal | Domain::Dining => RecordsFocus::Meal,
-            Domain::Body => RecordsFocus::Weight,
-            Domain::Activity if self.metric == Metric::Frequency => RecordsFocus::Event,
-            Domain::Activity => RecordsFocus::Garmin,
+            Domain::Money | Domain::Assets => RecordFocus::Transaction,
+            Domain::Meal | Domain::Dining => RecordFocus::Meal,
+            Domain::Body => RecordFocus::Weight,
+            Domain::Activity if self.metric == Metric::Frequency => RecordFocus::Event,
+            Domain::Activity => RecordFocus::Garmin,
         };
         nav::open_records_day(day, filter);
     }

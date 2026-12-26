@@ -221,7 +221,7 @@ impl Command {
 }
 
 impl Command {
-    /// Validate an owner-initiated native command without a scripted interaction envelope.
+    /// Validate a native page command against the current grants and scope.
     pub fn check_context(
         &self,
         manifest: &Manifest,
@@ -229,7 +229,7 @@ impl Command {
         inputs: &Inputs,
     ) -> Result<(), String> {
         self.check_permission(manifest, granted)?;
-        if !general_scope(&inputs.scope) {
+        if !inputs.scope.is_general() {
             return Err("native command requires a page scope".into());
         }
         match self {

@@ -300,9 +300,7 @@ impl AccountAction {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::{
-        Command, Effect, Inputs, Interaction, PageRequest, Permission, Query, QueryKind, Slot,
-    };
+    use crate::{Command, Inputs, PageRequest, Permission, Query};
     use serde_json::{Value, json};
 
     pub(crate) fn manifest() -> Manifest {
@@ -425,29 +423,15 @@ pub(crate) mod tests {
             offset: 0,
             limit: 16,
         };
-        let query = Effect::Query {
-            id: "account".into(),
-            query: Query::AccountDetail {
-                id: id.into(),
-                period: HoldingPeriod::Month,
-                transactions: page,
-                checks: page,
-            },
+        let query = Query::AccountDetail {
+            id: id.into(),
+            period: HoldingPeriod::Month,
+            transactions: page,
+            checks: page,
         };
-        let response = Interaction::QueryResult {
-            id: "account".into(),
-            query: QueryKind::AccountDetail,
-            value: serde_json::to_value(result()).unwrap(),
-        };
-        let action = Interaction::Action {
-            id: "check".into(),
-            payload: None,
-        };
-        let command = Effect::Command {
-            command: Command::AccountAction {
-                id: id.into(),
-                target: AccountAction::CheckBalance {},
-            },
+        let command = Command::AccountAction {
+            id: id.into(),
+            target: AccountAction::CheckBalance {},
         };
         for (scope, can_read, can_act) in [
             (feature(id), true, true),
@@ -485,45 +469,17 @@ pub(crate) mod tests {
                 ..Default::default()
             };
             assert_eq!(
-                query
-                    .check_context(&manifest, &grants, &inputs, None)
-                    .is_ok(),
+                query.check_context(&manifest, &grants, &inputs).is_ok(),
                 can_read
             );
             assert_eq!(
-                response
-                    .check(&manifest, &grants, &inputs, Slot::ExtensionPage)
-                    .is_ok(),
-                can_read
-            );
-            assert_eq!(
-                command
-                    .check_context(&manifest, &grants, &inputs, Some(&action))
-                    .is_ok(),
+                command.check_context(&manifest, &grants, &inputs).is_ok(),
                 can_act
             );
             for denied in [&grants[..1], &grants[1..]] {
-                assert!(
-                    query
-                        .check_context(&manifest, denied, &inputs, None)
-                        .is_err()
-                );
-                assert!(
-                    response
-                        .check(&manifest, denied, &inputs, Slot::ExtensionPage)
-                        .is_err()
-                );
-                assert!(
-                    command
-                        .check_context(&manifest, denied, &inputs, Some(&action))
-                        .is_err()
-                );
+                assert!(query.check_context(&manifest, denied, &inputs).is_err());
+                assert!(command.check_context(&manifest, denied, &inputs).is_err());
             }
-            assert!(
-                command
-                    .check_context(&manifest, &grants, &inputs, None)
-                    .is_err()
-            );
         }
         let mut independent = manifest.clone();
         independent.entry_points.clear();
@@ -532,31 +488,21 @@ pub(crate) mod tests {
             scope: Scope::Account { id: id.into() },
             ..Default::default()
         };
-        assert!(
-            query
-                .check_context(&independent, &grants, &inputs, None)
-                .is_ok()
-        );
+        assert!(query.check_context(&independent, &grants, &inputs).is_ok());
         let inputs = Inputs {
             today: "2026-12-06".into(),
             scope: feature(id),
             ..Default::default()
         };
         for day in ["2026-12-07", "2026-12-6"] {
-            let effect = Effect::Command {
-                command: Command::AccountAction {
-                    id: id.into(),
-                    target: AccountAction::OpenTransaction {
-                        id: "txn".into(),
-                        day: day.into(),
-                    },
+            let command = Command::AccountAction {
+                id: id.into(),
+                target: AccountAction::OpenTransaction {
+                    id: "txn".into(),
+                    day: day.into(),
                 },
             };
-            assert!(
-                effect
-                    .check_context(&manifest, &grants, &inputs, Some(&action))
-                    .is_err()
-            );
+            assert!(command.check_context(&manifest, &grants, &inputs).is_err());
         }
         assert!(
             serde_json::from_value::<AccountAction>(
@@ -599,25 +545,6 @@ pub(crate) mod tests {
             .collect();
         result.checks.total = 16;
         result.check("2026-12-06").unwrap();
-        let value = serde_json::to_value(result).unwrap();
-        assert!(serde_json::to_vec(&value).unwrap().len() < 64 * 1024);
-        let event = Interaction::QueryResult {
-            id: "account".into(),
-            query: QueryKind::AccountDetail,
-            value,
-        };
-        let inputs = Inputs {
-            today: "2026-12-06".into(),
-            scope: feature("资产:银行卡"),
-            ..Default::default()
-        };
-        event
-            .check(
-                &manifest(),
-                &[Permission::ReadPortfolio, Permission::ReadAccountDetails],
-                &inputs,
-                Slot::ExtensionPage,
-            )
-            .unwrap();
+        assert!(serde_json::to_vec(&result).unwrap().len() < 64 * 1024);
     }
 }

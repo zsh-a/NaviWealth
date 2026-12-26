@@ -11,8 +11,8 @@ async function reveal(app: App, selector: string, distance: number) {
 
 // nsh test --target android tests/ui/subscription-scopes-native.test.ts
 // Subscription contributions against actual synthetic ledger values.
-test("Subscription contributions and owner dismissal", async () => {
-  for (const colorScheme of ["light", "dark"] as const) {
+for (const colorScheme of ["light", "dark"] as const) {
+  test(`Subscription contributions and owner dismissal: ${colorScheme}`, async () => {
     const app = await open("../..", {
       locale: "en-US",
       colorScheme,
@@ -21,7 +21,7 @@ test("Subscription contributions and owner dismissal", async () => {
       network: {},
       host: { params: { testMode: true } },
     });
-    const snap = (name: string) => app.screenshot(`.nsh/v5-scoped-${colorScheme}-${name}.png`);
+    const snap = (name: string) => app.screenshot(`.nsh/scoped-${colorScheme}-${name}.png`);
     await app.waitFor("text:Pending: 2");
     await reveal(app, "text:Fixed expenses", colorScheme === "light" ? 380 : 620);
     await app.press("id:extension-action-subscription-page");
@@ -123,5 +123,5 @@ test("Subscription contributions and owner dismissal", async () => {
     await app.waitFor("text:Fixed expense settings");
     await reveal(app, "text:Fixed expense settings", colorScheme === "light" ? 630 : 930);
     await snap("settings");
-  }
-}, 360000);
+  }, 180000);
+}

@@ -579,7 +579,7 @@ fn render(r: Report, historical: bool, style: Option<work::views::Style>) -> imp
                                                 id.clone(),
                                             )
                                         } else {
-                                            nav::open_records_day(row.day, nav::RecordsFocus::All)
+                                            nav::open_records_day(row.day, nav::RecordFocus::All)
                                         }
                                     })
                                     .px_0()

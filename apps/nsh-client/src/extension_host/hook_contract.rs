@@ -1,7 +1,7 @@
 //! Exact CNY projection shared by live import hooks and feature-independent
 //! encrypted-backup validation. Only one owned cash posting can identify an
 //! account; transfers, openings and foreign/split rows are never invented.
-use navi_extensions::Txn;
+use navi_extensions::{MAX_SAFE_INTEGER, Txn};
 use navi_finance::{
     account::AccountKind,
     currency::Currency,
@@ -10,7 +10,6 @@ use navi_finance::{
 use std::collections::HashMap;
 
 pub(crate) fn exact_row(t: &Transaction) -> Option<Txn> {
-    const SAFE: i64 = 9_007_199_254_740_991;
     if t.payee.len() > 1024
         || t.payee.chars().any(char::is_control)
         || t.id.is_empty()
@@ -32,7 +31,7 @@ pub(crate) fn exact_row(t: &Transaction) -> Option<Txn> {
     if own.next().is_some()
         || !posting.account.is_cash()
         || posting.amount == 0
-        || !(-SAFE..=SAFE).contains(&posting.amount)
+        || !(-MAX_SAFE_INTEGER..=MAX_SAFE_INTEGER).contains(&posting.amount)
     {
         return None;
     }

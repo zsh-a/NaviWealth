@@ -29,11 +29,10 @@ pub const MAX_HOLDING_MARKS: usize = 240;
 /// 16 trades (955 each), binding, valuation and provenance.
 pub const MAX_HOLDING_DETAIL_RESULT_BYTES: usize = 112 * 1024;
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum HoldingPeriod {
     Week,
-    #[default]
     Month,
     Quarter,
     YearToDate,
@@ -171,10 +170,6 @@ fn gross(quantity: i64, price: i64) -> Option<i64> {
 }
 
 impl HoldingPeriod {
-    pub(crate) fn is_month(&self) -> bool {
-        *self == Self::Month
-    }
-
     /// The day a range is measured from: N days ago, so every page and the
     /// overview compare against the same valuation.
     pub fn expected_start(self, today: Date) -> Option<Date> {
@@ -532,9 +527,7 @@ impl HoldingAction {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::{
-        Command, Effect, Inputs, Interaction, PageRequest, Permission, Query, QueryKind, Slot,
-    };
+    use crate::{Command, Inputs, PageRequest, Permission, Query};
     use serde_json::json;
 
     pub(crate) fn manifest() -> Manifest {
@@ -659,30 +652,16 @@ pub(crate) mod tests {
             offset: 0,
             limit: 16,
         };
-        let query = Effect::Query {
-            id: "holding".into(),
-            query: Query::HoldingDetail {
-                id: "stock-1".into(),
-                period: HoldingPeriod::Month,
-                trades: page,
-                prices: page,
-            },
+        let query = Query::HoldingDetail {
+            id: "stock-1".into(),
+            period: HoldingPeriod::Month,
+            trades: page,
+            prices: page,
         };
-        let response = Interaction::QueryResult {
-            id: "holding".into(),
-            query: QueryKind::HoldingDetail,
-            value: serde_json::to_value(result()).unwrap(),
-        };
-        let action = Interaction::Action {
-            id: "open".into(),
-            payload: None,
-        };
-        let command = Effect::Command {
-            command: Command::HoldingAction {
-                id: "stock-1".into(),
-                target: HoldingAction::RefreshPrices {
-                    period: HoldingPeriod::Year,
-                },
+        let command = Command::HoldingAction {
+            id: "stock-1".into(),
+            target: HoldingAction::RefreshPrices {
+                period: HoldingPeriod::Year,
             },
         };
         for (scope, can_read, can_act) in [
@@ -720,57 +699,27 @@ pub(crate) mod tests {
                 ..Default::default()
             };
             assert_eq!(
-                query
-                    .check_context(&manifest, &grants, &inputs, None)
-                    .is_ok(),
+                query.check_context(&manifest, &grants, &inputs).is_ok(),
                 can_read
             );
             assert_eq!(
-                response
-                    .check(&manifest, &grants, &inputs, Slot::ExtensionPage)
-                    .is_ok(),
-                can_read
-            );
-            assert_eq!(
-                command
-                    .check_context(&manifest, &grants, &inputs, Some(&action))
-                    .is_ok(),
+                command.check_context(&manifest, &grants, &inputs).is_ok(),
                 can_act
             );
             for denied in [&grants[..1], &grants[1..]] {
-                assert!(
-                    query
-                        .check_context(&manifest, denied, &inputs, None)
-                        .is_err()
-                );
-                assert!(
-                    response
-                        .check(&manifest, denied, &inputs, Slot::ExtensionPage)
-                        .is_err()
-                );
-                assert!(
-                    command
-                        .check_context(&manifest, denied, &inputs, Some(&action))
-                        .is_err()
-                );
+                assert!(query.check_context(&manifest, denied, &inputs).is_err());
+                assert!(command.check_context(&manifest, denied, &inputs).is_err());
             }
-            assert!(
-                command
-                    .check_context(&manifest, &grants, &inputs, None)
-                    .is_err()
-            );
         }
         assert!(
             serde_json::from_value::<HoldingAction>(json!({"type":"record","kind":"dividend"}))
                 .is_err()
         );
-        let invalid = Effect::Command {
-            command: Command::HoldingAction {
-                id: "stock-1".into(),
-                target: HoldingAction::OpenTrade {
-                    id: "trade".into(),
-                    day: "2026-12-07".into(),
-                },
+        let invalid = Command::HoldingAction {
+            id: "stock-1".into(),
+            target: HoldingAction::OpenTrade {
+                id: "trade".into(),
+                day: "2026-12-07".into(),
             },
         };
         let inputs = Inputs {
@@ -778,11 +727,7 @@ pub(crate) mod tests {
             scope: feature("stock-1"),
             ..Default::default()
         };
-        assert!(
-            invalid
-                .check_context(&manifest, &grants, &inputs, Some(&action))
-                .is_err()
-        );
+        assert!(invalid.check_context(&manifest, &grants, &inputs).is_err());
     }
 
     pub(crate) fn large_result() -> HoldingDetailResult {
@@ -843,43 +788,6 @@ pub(crate) mod tests {
         assert!(
             bytes > 64 * 1024 && bytes < MAX_HOLDING_DETAIL_RESULT_BYTES,
             "{bytes}"
-        );
-        let manifest = manifest();
-        let inputs = Inputs {
-            today: "2026-12-06".into(),
-            scope: feature("stock-1"),
-            ..Default::default()
-        };
-        let event = Interaction::QueryResult {
-            id: "holding".into(),
-            query: QueryKind::HoldingDetail,
-            value: value.clone(),
-        };
-        event
-            .check(
-                &manifest,
-                &[Permission::ReadPortfolio, Permission::ReadHoldingDetails],
-                &inputs,
-                Slot::ExtensionPage,
-            )
-            .unwrap();
-        let mut finance = manifest;
-        finance.permissions.push(Permission::ReadFinance);
-        finance.inputs.transactions_days = Some(7);
-        let other = Interaction::QueryResult {
-            id: "spend".into(),
-            query: QueryKind::Spending,
-            value,
-        };
-        assert!(
-            other
-                .check(
-                    &finance,
-                    &[Permission::ReadFinance],
-                    &inputs,
-                    Slot::ExtensionPage
-                )
-                .is_err()
         );
     }
 }

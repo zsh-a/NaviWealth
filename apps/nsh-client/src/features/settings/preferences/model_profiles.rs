@@ -8,7 +8,7 @@
 use super::{Settings, commit, settings, write_metadata};
 use crate::{
     extension_host as extensions,
-    features::{assistant, models::profile::ModelAccount, review::review_reading},
+    features::{assistant, models::profile::ModelAccount, review::reading},
     i18n::catalog::copy,
 };
 use nsh_core::{prelude::*, storage::Storage};
@@ -169,7 +169,7 @@ pub fn ready_account() -> Option<ModelAccount> {
 pub fn model_switch_blocked() -> bool {
     assistant::busy()
         || extensions::capabilities::model_tasks::busy()
-        || review_reading::busy()
+        || reading::busy()
         || extensions::event_review_busy()
 }
 

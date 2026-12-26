@@ -48,7 +48,7 @@ Elapsed time covers the model loop, including host tools. First text is the firs
 | Reports, plans and saved memory | `apps/nsh-client/src/features/assistant/studio/mod.rs`, `apps/nsh-client/src/features/assistant/memory/mod.rs` | `tests/assistant/assistant_eval.rs`, retrieval and snapshot tests |
 | Threads, tasks, receipts or inline cards | `apps/nsh-client/src/features/assistant/conversation.rs`, `apps/nsh-client/src/features/assistant/persistence/mod.rs` | `tests/assistant/assistant_flow.rs`, `tests/recording/capture.rs`, `tests/assistant/responses.rs`, backup/restore tests |
 | Extension agent contexts or `propose_extension` | `apps/nsh-client/src/features/assistant/extension_drafts.rs`, `crates/navi-extensions/src/agent_context.rs` | Grant gating, schema validation, revocation & no-replay tests |
-| Review reading fact filling & validation | `apps/nsh-client/src/features/review/reading.rs`, `apps/nsh-client/src/features/review/review_facts.rs` | Fact-citation & no-digit validation tests |
+| Review reading fact filling & validation | `apps/nsh-client/src/features/review/reading/response.rs`, `apps/nsh-client/src/features/review/reading/facts.rs` | Fact-citation & no-digit validation tests |
 
 [Agent contracts](../architecture/agent/overview.md) · [Physical and model acceptance](../acceptance.md)
 

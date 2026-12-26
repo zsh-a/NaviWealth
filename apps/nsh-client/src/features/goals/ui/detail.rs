@@ -116,7 +116,7 @@ pub(super) fn content(
                     |d| {
                         Btn::link()
                             .label(move || s().short_date(d).into())
-                            .on_press(move || nav::open_records_day(d, nav::RecordsFocus::Event))
+                            .on_press(move || nav::open_records_day(d, nav::RecordFocus::Event))
                     },
                 )));
             } else {

@@ -120,22 +120,30 @@ fn HealthProjectionProbe() -> impl IntoElement {
     assert!(db::with(|c| navi_health::store::validate(c).is_ok()).unwrap());
 
     let card = navi_finance::account::Account::parse("资产:Private account").unwrap();
-    finance::save(
-        navi_finance::journal::spend(
-            navi_finance::journal::Entry {
-                id: "private-finance".into(),
-                at: today.0.at(9, 0, 0, 0),
-                payee: "Private payee".into(),
-                note: "Private note".into(),
-                source: navi_finance::journal::Source::Manual,
-            },
-            &card,
-            &navi_finance::account::defaults::other_expense(),
-            1200,
+    for (day, minor) in [
+        (today.plus_days(-3), 1200),
+        (first, MAX_SAFE_INTEGER),
+        (gap, MAX_SAFE_INTEGER + 2),
+        (today, 1200),
+        (today.plus_days(1), 1200),
+    ] {
+        finance::save(
+            navi_finance::journal::spend(
+                navi_finance::journal::Entry {
+                    id: format!("private-finance-{day}"),
+                    at: day.0.at(9, 0, 0, 0),
+                    payee: "Private payee".into(),
+                    note: "Private note".into(),
+                    source: navi_finance::journal::Source::Manual,
+                },
+                &card,
+                &navi_finance::account::defaults::other_expense(),
+                minor,
+            )
+            .unwrap(),
         )
-        .unwrap(),
-    )
-    .unwrap();
+        .unwrap();
+    }
 
     let manifest = Manifest::parse(
         r#"{
@@ -150,10 +158,17 @@ fn HealthProjectionProbe() -> impl IntoElement {
     )
     .unwrap();
     let grants = &manifest.permissions;
-    let denied = build(&manifest, &[Permission::ReadHealth], Scope::Today);
+    let denied = build(&manifest, &[Permission::ReadHealth], Scope::Today).unwrap();
     assert!(denied.health.is_none() && denied.record.is_none());
-    let inputs = build(&manifest, grants, Scope::Today);
-    assert_eq!(inputs.transactions.as_ref().unwrap().len(), 1);
+    let inputs = build(&manifest, grants, Scope::Today).unwrap();
+    let mut days: Vec<_> = inputs
+        .transactions
+        .unwrap()
+        .into_iter()
+        .map(|txn| txn.day)
+        .collect();
+    days.sort();
+    assert_eq!(days, [first.to_string(), today.to_string()]);
     let health = inputs.health.unwrap();
     let nutrition = health.nutrition.unwrap();
     assert_eq!(nutrition.len(), 2, "no invented zero on an unlogged day");
@@ -198,7 +213,12 @@ fn HealthProjectionProbe() -> impl IntoElement {
             from: today.plus_days(-5).to_string(),
             to: gap.to_string(),
         },
-    );
+    )
+    .unwrap();
+    let transactions = review.transactions.unwrap();
+    assert_eq!(transactions.len(), 1);
+    assert_eq!(transactions[0].day, first.to_string());
+    assert_eq!(transactions[0].minor, -MAX_SAFE_INTEGER);
     let review = review.health.unwrap();
     assert_eq!(review.nutrition.unwrap().len(), 1);
     assert_eq!(review.weight.unwrap().len(), 1);
@@ -212,6 +232,7 @@ fn HealthProjectionProbe() -> impl IntoElement {
             to: gap.to_string(),
         },
     )
+    .unwrap()
     .health
     .unwrap();
     assert!(empty.nutrition.unwrap().is_empty());
@@ -224,7 +245,7 @@ fn HealthProjectionProbe() -> impl IntoElement {
     let scope = Scope::Meal {
         id: selected.id.clone(),
     };
-    let input = build(&manifest, grants, scope.clone());
+    let input = build(&manifest, grants, scope.clone()).unwrap();
     assert!(input.transactions.is_none() && input.events.is_none() && input.health.is_none());
     let record = input.record.unwrap();
     let fields = serde_json::to_value(&record).unwrap();
@@ -243,12 +264,14 @@ fn HealthProjectionProbe() -> impl IntoElement {
     );
     assert!(
         build(&manifest, &[Permission::ReadHealthSeries], scope.clone())
+            .unwrap()
             .record
             .is_none()
     );
     for id in ["outside", "future", "missing"] {
         assert!(
             build(&manifest, grants, Scope::Meal { id: id.into() })
+                .unwrap()
                 .record
                 .is_none()
         );
@@ -256,7 +279,7 @@ fn HealthProjectionProbe() -> impl IntoElement {
     let body_scope = Scope::Body {
         day: first.to_string(),
     };
-    let input = build(&manifest, grants, body_scope.clone());
+    let input = build(&manifest, grants, body_scope.clone()).unwrap();
     assert!(input.transactions.is_none() && input.events.is_none() && input.health.is_none());
     assert!(matches!(
         input.record,
@@ -272,7 +295,8 @@ fn HealthProjectionProbe() -> impl IntoElement {
         Scope::Body {
             day: today.to_string(),
         },
-    );
+    )
+    .unwrap();
     assert!(matches!(
         manual.record,
         Some(RecordInput::Body {
@@ -289,6 +313,7 @@ fn HealthProjectionProbe() -> impl IntoElement {
                 day: gap.to_string()
             }
         )
+        .unwrap()
         .record
         .is_none()
     );
@@ -302,7 +327,8 @@ fn HealthProjectionProbe() -> impl IntoElement {
         Scope::Garmin {
             day: first.to_string(),
         },
-    );
+    )
+    .unwrap();
     assert!(input.health.is_none() && input.events.is_none() && input.transactions.is_none());
     let Some(RecordInput::Garmin { summary }) = input.record else {
         panic!("missing exact Garmin day")
@@ -318,6 +344,7 @@ fn HealthProjectionProbe() -> impl IntoElement {
                 day: gap.to_string()
             }
         )
+        .unwrap()
         .record
         .is_none()
     );
@@ -329,6 +356,7 @@ fn HealthProjectionProbe() -> impl IntoElement {
                 day: today.plus_days(-3).to_string()
             }
         )
+        .unwrap()
         .record
         .is_none()
     );
@@ -337,7 +365,7 @@ fn HealthProjectionProbe() -> impl IntoElement {
     // while a new source revision rejects the now-invalid persisted evidence.
     let spec = manifest.inputs.health.as_ref().unwrap();
     let captured = super::HealthProjection::capture(spec, None);
-    let original = captured.series(spec, Some((first, today)));
+    let original = captured.series(spec, Some((first, today))).unwrap();
     assert_eq!(original.body.as_ref().unwrap().len(), 1);
     // If scale provenance no longer agrees with kept evidence, the adapter
     // must not fall back to the otherwise-valid mirror for that day.
@@ -350,7 +378,7 @@ fn HealthProjectionProbe() -> impl IntoElement {
     .unwrap()
     .unwrap();
     crate::app::changes::ChangeSet::weight(first); // Reload the explicitly tampered persisted evidence.
-    let rejected = build(&manifest, grants, body_scope);
+    let rejected = build(&manifest, grants, body_scope).unwrap();
     assert!(matches!(
         rejected.record,
         Some(RecordInput::Body {
@@ -359,10 +387,16 @@ fn HealthProjectionProbe() -> impl IntoElement {
             ..
         })
     ));
-    let series = build(&manifest, grants, Scope::Today).health.unwrap();
+    let series = build(&manifest, grants, Scope::Today)
+        .unwrap()
+        .health
+        .unwrap();
     assert!(series.body.unwrap().is_empty());
     assert_eq!(series.weight.unwrap().len(), 2);
-    assert_eq!(captured.series(spec, Some((first, today))), original);
+    assert_eq!(
+        captured.series(spec, Some((first, today))).unwrap(),
+        original
+    );
     text("Health projection checked")
 }
 

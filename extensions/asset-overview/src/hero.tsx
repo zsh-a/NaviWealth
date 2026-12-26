@@ -38,7 +38,7 @@ export type HeroProps = {
   period: HeroPeriod;
   changePeriod: (period: HeroPeriod) => void;
   canHistory: boolean;
-  canComplete: boolean;
+  canReadFullHistory: boolean;
   historyLoading: boolean;
   historyError: string | null;
   historyRetry: () => void;
@@ -348,7 +348,7 @@ export function PortfolioTotals(
           <HistoryOverview
             points={points()}
             period={props.history?.period ?? props.period}
-            complete={data().watchlist !== undefined && props.canComplete}
+            canReadFullHistory={props.canReadFullHistory}
             requested={props.period}
             changePeriod={props.changePeriod}
             loading={props.historyLoading}

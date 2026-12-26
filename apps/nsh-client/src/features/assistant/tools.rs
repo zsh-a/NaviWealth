@@ -658,9 +658,9 @@ fn entries(kind: &str, from: Day, to: Day) -> Result<Vec<Value>, String> {
                 "postings":t.postings.iter().map(|p|json!({"account":p.account.to_string(),"minor_units":p.amount.to_string(),"currency":p.account.currency().code()})).collect::<Vec<_>>()})).collect(),
         "favorites"=>favorites::all().into_iter()
             .map(|f|json!({"id":f.id,"title":f.name(),"source_meal":f.source_meal,"foods":f.foods})).collect(),
-        "meals"=>meals::all().into_iter().rev().filter(|m|between(m.day))
+        "meals"=>meals::snapshot().iter().rev().filter(|m|between(m.day))
             .map(|m|json!({"id":m.id,"day":m.day,"time":m.occurrence.time(||clock::zoned(m.logged_at_ms).time()),"slot":m.slot,"title":m.title,"foods":m.foods})).collect(),
-        "weights"=>weights::all().into_iter().rev().filter(|w|between(w.day))
+        "weights"=>weights::snapshot().iter().rev().filter(|w|between(w.day))
             .map(|w|json!({"id":w.day,"day":w.day,"time":w.occurrence.time(||clock::zoned(w.logged_at_ms).time()),"kg":w.kg})).collect(),
         "body_metrics"=>body_metrics::window(to, to.days_since(from) + 1).into_iter().rev()
             .map(|m|json!({
@@ -695,10 +695,10 @@ fn entries(kind: &str, from: Day, to: Day) -> Result<Vec<Value>, String> {
             let balances=navi_finance::journal::own_balances_checked(snapshot.iter().filter(|t|t.at.date()<=to.0))
                 .map_err(|_|"balances_unavailable")?;
             let archived=finance::archived_accounts();
-            finance::accounts().into_iter().map(|account|{
-                let basis=dates.get(&account);
-                let book=balances.get(&account).copied();
-                json!({"account":account.to_string(),"archived":archived.contains(&account),"purpose":finance::account_purpose(&account),
+            finance::accounts_snapshot().iter().map(|account|{
+                let basis=dates.get(account);
+                let book=balances.get(account).copied();
+                json!({"account":account.to_string(),"archived":archived.contains(account),"purpose":finance::account_purpose(account),
                     "balance_minor_units":basis.map(|_|book.unwrap_or_default().to_string()),
                     "unverified_movement_minor_units":book.filter(|_|basis.is_none()).map(|n|n.to_string()),
                     "balance_basis_day":basis.map(ToString::to_string),

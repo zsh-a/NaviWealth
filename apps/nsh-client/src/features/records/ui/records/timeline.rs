@@ -86,45 +86,31 @@ impl Row {
     }
 }
 
-pub(super) fn project(days: &[DayRecords], filter: Filter, focus: Option<Day>) -> Vec<Row> {
-    let mut rows = Vec::new();
-    if let Some(day) = days
-        .iter()
-        .find(|d| Some(d.day) == focus && d.matches(filter))
-    {
-        append_day(&mut rows, day, filter);
+pub(super) fn project(day: &DayRecords) -> Vec<Row> {
+    if day.entries.is_empty() && day.weight.is_none() && day.garmin.is_none() {
+        return Vec::new();
     }
-    rows
-}
-
-fn append_day(rows: &mut Vec<Row>, day: &DayRecords, filter: Filter) {
-    rows.push(Row::Header(day.header(filter)));
-    if filter.includes_weight()
-        && let Some(weight) = day.weight
-    {
+    let mut rows = vec![Row::Header(day.header.clone())];
+    if let Some(weight) = day.weight {
         rows.push(Row::Weight(weight));
     }
-    if filter.includes_garmin()
-        && let Some(summary) = &day.garmin
-    {
+    if let Some(summary) = &day.garmin {
         rows.push(Row::Garmin {
-            day: day.day,
+            day: day.header.day,
             summary: summary.clone(),
-            after_weight: filter.includes_weight() && day.weight.is_some(),
+            after_weight: day.weight.is_some(),
         });
     }
-    let mut first = true;
-    for entry in &day.entries {
-        if !filter.accepts(entry) {
-            continue;
-        }
-        rows.push(Row::Entry {
-            entry: entry.clone(),
-
-            first,
-        });
-        first = false;
-    }
+    rows.extend(
+        day.entries
+            .iter()
+            .enumerate()
+            .map(|(index, entry)| Row::Entry {
+                entry: entry.clone(),
+                first: index == 0,
+            }),
+    );
+    rows
 }
 
 pub(super) fn list(timeline: Memo<Vec<Row>>) -> impl IntoElement {

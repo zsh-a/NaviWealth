@@ -141,7 +141,7 @@ fn body(
             section = section.child(
                 row_button(move || {
                     close();
-                    nav::open_records_day(day, nav::RecordsFocus::All);
+                    nav::open_records_day(day, nav::RecordFocus::All);
                 })
                 .px_0()
                 .min_h(px(48.))

@@ -1,9 +1,7 @@
-//! Direct domain service boundary for pages mounted in the NSH application
-//! runtime. No view serialization, invocation ticket or secondary JS engine
-//! is involved in these calls.
+//! Domain queries, owner actions and live contribution mounts for signed NSH pages.
 
 use std::{
-    cell::{Cell, RefCell},
+    cell::RefCell,
     collections::HashMap,
     rc::Rc,
     time::{Duration, Instant},
@@ -223,44 +221,13 @@ pub(in crate::extension_host) fn visual_extension(
         .ok_or_else(|| "extension contribution is unavailable".into())
 }
 
-/// The current, grant-filtered observations and private preferences, not a view invocation.
-pub(in crate::extension_host) fn observations(
-    owner: &Extension,
-    scope: Scope,
-) -> Result<Inputs, String> {
-    let mut data = ext_inputs::build(owner.manifest(), &owner.granted, scope.clone());
-    data.shared = crate::extension_host::registry::pairs::snapshot(owner.manifest(), &scope)
-        .ok_or("extension dependencies unavailable")?;
-    let shared_grants = data
-        .shared
-        .iter()
-        .map(|item| item.provider.clone())
-        .collect::<Vec<_>>();
-    if data.record.as_ref().is_some_and(|record| {
-        !record.allowed(
-            owner.manifest(),
-            &scope,
-            &data.today,
-            &owner.granted,
-            Some(&shared_grants),
-            &data.shared,
-        )
-    }) {
-        data.record = None;
-    }
-    data.storage = crate::extension_host::storage(&owner.manifest().id)?;
-    if let Some(rows) = data.transactions.as_mut() {
-        rows.retain(|row| row.minor.unsigned_abs() <= 9_007_199_254_740_991);
-    }
-    Ok(data)
-}
 pub(in crate::extension_host) fn data_value(owner: &Extension, inputs: &Inputs) -> Value {
     let mut value = serde_json::to_value(inputs).expect("serializable extension observations");
     value["permissions"] = json!(owner.granted);
     value
 }
 
-pub(crate) fn contribution_scope(
+fn contribution_scope(
     parent: &Extension,
     scope: &Scope,
     kind: &str,
@@ -310,33 +277,37 @@ struct Placement {
     kind: String,
     selection: Option<ReviewSelection>,
 }
+impl Placement {
+    fn resolve(&self) -> Option<(Slot, Scope)> {
+        let parent = page_extension(&self.parent, &self.scope).ok()?;
+        contribution_scope(&parent, &self.scope, &self.kind, self.selection)
+    }
+}
+
+/// Native controls have no child module but require the same parent grant.
+pub(crate) fn can_show_today(parent: &str, scope: &Scope) -> bool {
+    page_extension(parent, scope)
+        .ok()
+        .and_then(|owner| contribution_scope(&owner, scope, "today", None))
+        .is_some()
+}
+
 #[derive(Clone, Default)]
 struct Placements {
-    next: Rc<Cell<u64>>,
-    mounts: Rc<RefCell<HashMap<u64, Placement>>>,
+    next: u64,
+    mounts: HashMap<u64, Placement>,
 }
 fn active_placement(id: &str, scope: &Scope) -> bool {
     let Ok(owner) = visual_extension(id, scope) else {
         return false;
     };
-    let mounts = global::<Placements>().with_untracked(|placements| {
-        placements
-            .mounts
-            .borrow()
-            .values()
-            .cloned()
-            .collect::<Vec<_>>()
-    });
-    mounts.iter().any(|mount| {
-        active(&mount.parent, &mount.scope)
-            && page_extension(&mount.parent, &mount.scope)
-                .ok()
-                .and_then(|parent| {
-                    contribution_scope(&parent, &mount.scope, &mount.kind, mount.selection)
-                })
-                .is_some_and(|(slot, current)| {
+    global::<Placements>().with_untracked(|placements| {
+        placements.mounts.values().any(|mount| {
+            active(&mount.parent, &mount.scope)
+                && mount.resolve().is_some_and(|(slot, current)| {
                     current == *scope && owner.manifest().slots.contains(&slot)
                 })
+        })
     })
 }
 
@@ -755,43 +726,44 @@ impl NativePages {
         let scope: Scope = parse(scope)?;
         let selection = selection.map(parse::<ReviewSelection>).transpose()?;
         page_extension(&parent, &scope)?;
-        let placements = global::<Placements>().get_untracked();
-        let ticket = placements.next.get() + 1;
-        placements.next.set(ticket);
-        placements.mounts.borrow_mut().insert(
-            ticket,
-            Placement {
-                parent,
-                scope,
-                kind,
-                selection,
-            },
-        );
+        let placements = global::<Placements>();
+        let ticket = placements.with_untracked(|p| p.next + 1);
+        placements.update(|p| {
+            p.next = ticket;
+            p.mounts.insert(
+                ticket,
+                Placement {
+                    parent,
+                    scope,
+                    kind,
+                    selection,
+                },
+            );
+        });
         Ok(ticket)
     }
 
     /// Ends a native contribution placement, including its action eligibility.
     pub fn unmount_contribution(ticket: u64, _cx: &mut ModuleCx) {
-        global::<Placements>()
-            .with_untracked(|placements| placements.mounts.borrow_mut().remove(&ticket));
+        global::<Placements>().update(|p| {
+            p.mounts.remove(&ticket);
+        });
     }
 
-    /// Installed native contributors for one provider-owned placement. Each
-    /// child has its own identity, grants and exact domain scope.
-    pub fn contributions(
-        parent: String,
-        scope: Value,
-        kind: String,
-        selection: Option<Value>,
-        _cx: &mut ModuleCx,
-    ) -> Result<Memo<Value>, String> {
-        let scope: Scope = parse(scope)?;
-        let selection = selection.map(parse::<ReviewSelection>).transpose()?;
+    /// Resolve contributors from the registered mount, not a second copy of
+    /// the parent scope, kind and selection supplied by the caller.
+    pub fn contributions(ticket: u64, _cx: &mut ModuleCx) -> Result<Memo<Value>, String> {
+        let placements = global::<Placements>();
+        if !placements.with_untracked(|p| p.mounts.contains_key(&ticket)) {
+            return Err("contribution is no longer mounted".into());
+        }
         Ok(computed(move || {
-            let Some((slot, child_scope)) = page_extension(&parent, &scope)
-                .ok()
-                .and_then(|owner| contribution_scope(&owner, &scope, &kind, selection))
-            else {
+            let current = placements.with(|p| {
+                let mount = p.mounts.get(&ticket)?;
+                let (slot, scope) = mount.resolve()?;
+                Some((slot, scope, active(&mount.parent, &mount.scope)))
+            });
+            let Some((slot, child_scope, active)) = current else {
                 return json!({"active":false,"scope":null,"modules":[]});
             };
             let modules = crate::extension_host::installed()
@@ -807,7 +779,7 @@ impl NativePages {
                 })
                 .map(module_ref)
                 .collect::<Vec<_>>();
-            json!({"active":active(&parent,&scope) && !crate::shell::record_actions::overlay_open(), "scope":child_scope, "modules":modules})
+            json!({"active":active && !crate::shell::record_actions::overlay_open(), "scope":child_scope, "modules":modules})
         }))
     }
 
@@ -849,7 +821,8 @@ impl NativePages {
         Ok(computed(move || {
             version.get();
             match visual_extension(&extension, &scope).and_then(|owner| {
-                observations(&owner, scope.clone()).map(|data| data_value(&owner, &data))
+                ext_inputs::build(owner.manifest(), &owner.granted, scope.clone())
+                    .map(|data| data_value(&owner, &data))
             }) {
                 Ok(data) => json!({"data":data}),
                 Err(error) => json!({"error":error}),
@@ -997,10 +970,14 @@ impl NativePages {
         };
         let scope: Scope = parse(scope)?;
         let owner = page_extension(&extension, &scope)?;
+        let days = owner
+            .manifest()
+            .inputs
+            .events_days
+            .ok_or("Tracking is unavailable")?;
         if !active(&extension, &scope)
             || crate::shell::record_actions::overlay_open()
             || !owner.manifest().owner_defined_kinds
-            || owner.manifest().inputs.events_days.is_none()
             || !owner.granted.contains(&Permission::WriteEvents)
             || !crate::extension_host::dependencies_available(&extension)
         {
@@ -1015,9 +992,10 @@ impl NativePages {
         if let TrackingRequest::Record { id } = &request {
             let row = crate::extension_host::storage::events::selected_event(&extension, id)
                 .ok_or("Record unavailable")?;
-            let today = clock::today();
-            let window = owner.manifest().inputs.events_days.unwrap_or_default();
-            if !(today.plus_days(-i32::from(window))..=today).contains(&row.day) {
+            if !scope
+                .read_window(clock::today().0, days)
+                .is_some_and(|range| range.contains(&row.day.0))
+            {
                 return Err("Record outside the requested period".into());
             }
             crate::features::extensions::ui::extension_surfaces::event_detail(row);

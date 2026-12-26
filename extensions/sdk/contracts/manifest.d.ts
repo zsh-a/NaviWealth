@@ -70,10 +70,12 @@ export interface Manifest {
   ble?: BleSpec;
   inputs?: {
     review?: ReviewReadSpec;
+    /** Recent CNY transactions, 1–366 days including today. */
     transactions_days?: number;
-    /** Inclusive authorized history window, at most 366 days. Each query is <=90. */
+    /** Portfolio history, up to 366 days including today. */
     portfolio_history_days?: number;
     records?: RecordReadSpec;
+    /** Own tracker records, 1–366 days including today. */
     events_days?: number;
     health?: HealthSpec;
     health_records?: HealthRecordSpec;
@@ -89,6 +91,7 @@ export interface Manifest {
     services?: ServiceSpec[];
     facts?: string[];
     record_kinds?: string[];
+    /** Shared tracker records, 1–366 days including today. */
     events_days?: number;
   }[];
   event_review?: {
@@ -125,8 +128,8 @@ export interface Inputs {
   shared?: {
     provider: string;
     version: string;
-    facts?: Fact[];
-    records?: { kind: RecordKind; events: Event[] }[];
+    facts: Required<Fact>[];
+    records: { kind: Required<RecordKind>; events: Event[] }[];
   }[];
   storage: Storage;
 }

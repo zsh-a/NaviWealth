@@ -19,7 +19,7 @@ fn exercise() -> Result<(), String> {
     let today = clock::today();
     let day = today.to_string();
     let account = Account::parse("资产:Cash").unwrap();
-    if !finance::accounts().contains(&account) {
+    if !finance::accounts_snapshot().contains(&account) {
         finance::create_account(account.clone()).unwrap();
     }
     let security = Security::new("fund", "My index fund").unwrap();
@@ -39,7 +39,7 @@ fn exercise() -> Result<(), String> {
     )
     .unwrap();
     weights::set(today, 61.2);
-    let before = finance::transactions();
+    let before = finance::transactions_snapshot();
     let mut draft = capture::new();
     draft.input = "Fund and Cash".into();
     draft.transcript.push(model::Turn::Owner {
@@ -76,15 +76,15 @@ fn exercise() -> Result<(), String> {
     let receipt = capture::confirm_review(&draft)?;
     assert!(capture::get(&draft.id).is_none());
     assert_eq!(
-        journal::balance_on(&finance::transactions(), &account, today.0),
+        journal::balance_on(finance::transactions_snapshot().iter(), &account, today.0),
         10000
     );
-    assert_eq!(finance::checks().len(), 1);
-    assert_eq!(finance::holdings().trades.len(), 2);
+    assert_eq!(finance::checks_snapshot().len(), 1);
+    assert_eq!(finance::holdings_snapshot().trades.len(), 2);
     assert!(capture::confirm_review(&draft).is_err());
-    assert_eq!(crate::features::health::meals::all().len(), 1);
+    assert_eq!(crate::features::health::meals::snapshot().len(), 1);
     assert_eq!(
-        attachments::current("meal", &crate::features::health::meals::all()[0].id),
+        attachments::current("meal", &crate::features::health::meals::snapshot()[0].id),
         ["lunch.png", "scale.png"]
     );
     assert_eq!(
@@ -94,8 +94,8 @@ fn exercise() -> Result<(), String> {
     assert_eq!(
         attachments::current(
             "transaction",
-            &finance::transactions()
-                .into_iter()
+            &finance::transactions_snapshot()
+                .iter()
                 .find(|t| t.payee == "Bus")
                 .unwrap()
                 .id
@@ -109,7 +109,7 @@ fn exercise() -> Result<(), String> {
         Occurrence::At("07:30".parse().unwrap())
     );
     assert_eq!(
-        crate::features::health::meals::all()[0].occurrence,
+        crate::features::health::meals::snapshot()[0].occurrence,
         Occurrence::At("12:05".parse().unwrap())
     );
     assert_eq!(
@@ -122,7 +122,7 @@ fn exercise() -> Result<(), String> {
             .unwrap(),
         Some(2345678)
     );
-    let count = finance::transactions().len();
+    let count = finance::transactions_snapshot().len();
     // Editing one record rejects Undo of the entire batch, including records
     // visited before that row. Leave both the owner's later edit and the batch.
     db::with(|c| {
@@ -151,11 +151,11 @@ fn exercise() -> Result<(), String> {
     .unwrap()
     .unwrap();
     undo(&receipt)?;
-    assert_eq!(finance::transactions(), before);
-    assert!(finance::checks().is_empty());
+    assert_eq!(finance::transactions_snapshot(), before);
+    assert!(finance::checks_snapshot().is_empty());
     assert_eq!(weights::on(today).unwrap().kg, 61.2);
     assert!(crate::features::review::notes::between(today, today).is_empty());
-    assert!(crate::features::health::meals::all().is_empty());
+    assert!(crate::features::health::meals::snapshot().is_empty());
     assert!(
         db::with(|c| manual_price(c, "fund", today))
             .unwrap()
@@ -172,7 +172,7 @@ fn exercise() -> Result<(), String> {
     assert!(capture::confirm_review(&draft).is_err());
     assert!(capture::get(&draft.id).is_some());
     db::with(|c| {
-        assert_eq!(repository::transactions(c).unwrap(), before);
+        assert_eq!(repository::transactions(c).unwrap(), *before);
         assert!(store::load(c).unwrap().quotes.is_empty());
         assert!(navi_health::store::meals(c).unwrap().is_empty());
         c.execute_batch("DROP TRIGGER fail_last").unwrap();
@@ -212,7 +212,7 @@ fn exercise() -> Result<(), String> {
             .any(|b| b.symbol == "AAPL")
     );
     undo(&undo_first)?;
-    assert_eq!(finance::holdings().securities, vec![security]);
+    assert_eq!(finance::holdings_snapshot().securities, vec![security]);
     assert!(
         db::with(navi_finance::catalog::bindings)
             .unwrap()
@@ -236,7 +236,7 @@ fn exercise() -> Result<(), String> {
     assert!(price_security_name("AAPL.US", Currency::USD).is_some());
     capture::put(mark.clone())?;
     let undo_mark = capture::confirm_review(&mark)?;
-    assert_eq!(finance::holdings().quotes[0].price, 0);
+    assert_eq!(finance::holdings_snapshot().quotes[0].price, 0);
     undo(&undo_mark)?;
     assert!(
         undo(&undo_first).is_err(),

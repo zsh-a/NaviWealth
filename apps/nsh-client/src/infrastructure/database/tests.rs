@@ -2862,6 +2862,71 @@ fn upgrade_and_restore_keep_pre_label_valuation_snapshots_intact() {
 }
 
 #[test]
+fn saved_readings_migrate_once_and_replace_only_with_their_own_facts() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("before-registration.sqlite");
+    let source = navi_storage::open(&path, &MIGRATIONS[..19]).unwrap();
+    source
+        .execute_batch(
+            "CREATE TABLE review_readings (period TEXT PRIMARY KEY, body TEXT NOT NULL,
+         facts TEXT NOT NULL, by TEXT NOT NULL, created_at_ms INTEGER NOT NULL);",
+        )
+        .unwrap();
+    for period in ["week-2026-12-07", "month-2026-12-01-USD"] {
+        source.execute(
+            "INSERT INTO review_readings VALUES (?1,?2,?3,'saved',1)",
+            [
+                period,
+                r#"{"text":[{"Text":"Spending: "},{"Fact":"total"}],"highlights":[],"questions":[]}"#,
+                r#"[{"id":"total","label":"Spending","value":"42","lines":[]}]"#,
+            ],
+        ).unwrap();
+    }
+    drop(source);
+
+    let target = navi_storage::memory(MIGRATIONS).unwrap();
+    target
+        .execute(
+            "INSERT INTO review_readings VALUES ('week-2026-12-14-CNY',?1,'[]','local',2)",
+            [r#"{"text":[{"Text":"Local reading"}],"highlights":[],"questions":[]}"#],
+        )
+        .unwrap();
+    restore_file(&target, &path).unwrap();
+    let periods = || {
+        target
+            .prepare("SELECT period FROM review_readings ORDER BY period")
+            .unwrap()
+            .query_map([], |row| row.get::<_, String>(0))
+            .unwrap()
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .unwrap()
+    };
+    let expected = ["month-2026-12-01-USD", "week-2026-12-07-CNY"];
+    assert_eq!(periods(), expected);
+    let broken = dir.path().join("missing-facts.sqlite");
+    snapshot_file(&target, &broken).unwrap();
+    Connection::open(&broken)
+        .unwrap()
+        .execute("UPDATE review_readings SET facts='[]', by='invalid'", [])
+        .unwrap();
+    assert_eq!(
+        restore_file(&target, &broken),
+        Err(RestoreError::Unreadable)
+    );
+    assert_eq!(periods(), expected);
+    assert_eq!(
+        target
+            .query_row(
+                "SELECT count(*) FROM review_readings WHERE by='saved' AND facts!='[]'",
+                [],
+                |row| row.get::<_, i64>(0)
+            )
+            .unwrap(),
+        2
+    );
+}
+
+#[test]
 fn migrations_run_once_and_record_the_version() {
     let mut connection = Connection::open_in_memory().unwrap();
     migrate(&mut connection).unwrap();

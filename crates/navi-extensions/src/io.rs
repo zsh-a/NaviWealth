@@ -1,6 +1,6 @@
 //! What an extension receives (a snapshot filtered by its grants) and what it returns.
 
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, ops::RangeInclusive};
 
 use jiff::{Span, civil::Date};
 use serde::{Deserialize, Serialize};
@@ -17,6 +17,9 @@ pub struct EventInput {
     pub at_ms: i64,
     pub value: EventValue,
 }
+
+/// Largest integer that survives an exact round trip through a JS number.
+pub const MAX_SAFE_INTEGER: i64 = 9_007_199_254_740_991;
 
 /// One CNY spending or income line: negative minor units (fen) are spending.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -113,22 +116,14 @@ impl Scope {
                 )
         )
     }
-    #[cfg(test)]
-    pub(crate) fn allowed_for(&self, manifest: &crate::Manifest, slot: Slot) -> bool {
-        self.matches(slot)
-            && match self {
-                Self::Tab { tab } => manifest.page_tab == Some(*tab),
-                Self::Feature { route, params } => manifest.route(route, params).is_ok(),
-                _ => true,
-            }
-    }
     pub fn is_nonfinance_record(&self) -> bool {
         matches!(
             self,
             Self::Meal { .. } | Self::Body { .. } | Self::Garmin { .. } | Self::Event { .. }
         )
     }
-    pub fn allows_health_series(&self) -> bool {
+    /// A page or overview, not a detail limited to one selected object.
+    pub fn is_general(&self) -> bool {
         matches!(
             self,
             Self::Today
@@ -138,6 +133,20 @@ impl Scope {
                 | Self::Feature { .. }
                 | Self::Tab { .. }
         )
+    }
+
+    /// A grant counts calendar days including today. Review can narrow
+    /// this interval but cannot shift it into the past or the future.
+    pub fn read_window(&self, today: Date, days: u16) -> Option<RangeInclusive<Date>> {
+        let mut first = today
+            .checked_sub(Span::new().days(i64::from(days.checked_sub(1)?)))
+            .ok()?;
+        let mut last = today;
+        if let Self::Review { from, to } = self {
+            first = first.max(civil(from)?);
+            last = last.min(civil(to)?);
+        }
+        (first <= last).then_some(first..=last)
     }
 }
 
@@ -159,32 +168,11 @@ pub(crate) fn civil(value: &str) -> Option<Date> {
     (date.to_string() == value).then_some(date)
 }
 
-/// Recent inclusive date window intersected with the selected Review period.
-/// An empty (reversed) intersection lets callers distinguish no observations
-/// from an invalid date. The spending projection intentionally keeps its
-/// separate legacy preceding-days convention.
-pub(crate) fn recent_range(today: &str, scope: &Scope, days: u16) -> Option<(Date, Date)> {
-    let mut to = civil(today)?;
-    let mut from = to
-        .checked_sub(Span::new().days(i64::from(days.checked_sub(1)?)))
-        .ok()?;
-    if let Scope::Review {
-        from: first,
-        to: last,
-    } = scope
-    {
-        from = from.max(civil(first)?);
-        to = to.min(civil(last)?);
-    }
-    Some((from, to))
-}
-
 /// The snapshot an extension runs on. Absent fields were not granted (or not asked for).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Inputs {
     pub today: String,
-    #[serde(default)]
     pub scope: Scope,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub transactions: Option<Vec<Txn>>,
@@ -208,9 +196,7 @@ pub struct Inputs {
 pub struct SharedInput {
     pub provider: String,
     pub version: String,
-    #[serde(default)]
     pub facts: Vec<Fact>,
-    #[serde(default)]
     pub records: Vec<SharedKind>,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -312,3 +298,34 @@ impl Suggestion {
 }
 
 pub const MAX_STORAGE: usize = 64 * 1024;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn read_window_counts_calendar_days_and_intersects_review() {
+        let today = civil("2024-03-01").unwrap();
+        let leap_day = civil("2024-02-29").unwrap();
+        assert_eq!(Scope::Today.read_window(today, 0), None);
+        assert_eq!(Scope::Today.read_window(today, 1), Some(today..=today));
+        assert_eq!(Scope::Page.read_window(today, 2), Some(leap_day..=today));
+        let review = |from: &str, to: &str| {
+            Scope::Review {
+                from: from.into(),
+                to: to.into(),
+            }
+            .read_window(today, 2)
+        };
+        assert_eq!(
+            review("2024-01-01", "2024-02-29"),
+            Some(leap_day..=leap_day)
+        );
+        assert_eq!(review("2024-03-01", "2024-03-02"), Some(today..=today));
+        assert_eq!(review("2024-01-01", "2024-02-28"), None);
+        assert_eq!(review("2024-03-02", "2024-03-03"), None);
+        assert_eq!(review("2024-03-01", "2024-02-29"), None);
+        assert_eq!(review("bad", "2024-03-01"), None);
+        assert_eq!(review("2024-02-29", "2024-03-01T00:00"), None);
+    }
+}

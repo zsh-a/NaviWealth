@@ -69,7 +69,7 @@ export function assetTools(
       },
       entryTools[1],
     );
-  } else if (!data?.watchlist?.length) {
+  } else if (!data?.watchlist.length) {
     tools.push(addWatch);
   }
   tools.push({
@@ -78,7 +78,7 @@ export function assetTools(
     icon: "bank",
     run: { type: "open-asset-tool", tool: "exchange-rates" },
   });
-  if (data?.holdings.total || data?.watchlist?.length) {
+  if (data?.holdings.total || data?.watchlist.length) {
     tools.push({
       label: tr("刷新行情"),
       id: "tool-refresh",

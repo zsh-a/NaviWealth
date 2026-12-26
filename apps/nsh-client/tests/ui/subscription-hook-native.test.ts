@@ -3,7 +3,7 @@ import { expect, open, test } from "nsh/test";
 // Feature-enabled native build. The desktop flag seeds two real preceding
 // ledger charges, a granted hook, and opens a parsed CSV.
 // NW_PREVIEW=subscription-hook NW_PREVIEW_ROUTE=statement-import nsh test --target linux tests/ui/subscription-hook-native.test.ts
-test("V5 subscription account-move proposal", async () => {
+test("subscription account-move proposal", async () => {
   for (const colorScheme of ["light", "dark"] as const) {
     const app = await open("../..", {
       locale: "en-US",
@@ -15,7 +15,7 @@ test("V5 subscription account-move proposal", async () => {
       host: { params: { testMode: true } },
     });
     const snap = (name: string) =>
-      app.screenshot(`.nsh/v5-subscription-hook-${colorScheme}-${name}.png`);
+      app.screenshot(`.nsh/subscription-hook-${colorScheme}-${name}.png`);
     await app.waitFor("id:import-summary >> text:Selected 1");
     await app.press("id:import-summary >> text:Import 1");
     await app.waitFor("task-sheet >> text:Confirm import");

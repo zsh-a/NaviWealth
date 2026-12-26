@@ -45,7 +45,7 @@ const STATUS: Record<NaviExtension.AccountCheckRow["status"], string> = {
 function AccountSummary(props: { data: Detail; inspection: Inspection | null }): JSX.Element {
   return () => {
     const { account, trend, change_30d_minor } = props.data;
-    const period = props.data.period ?? "month";
+    const period = props.data.period;
     const selected = trend.find(
       (row) =>
         row.day === props.inspection?.day && row.day !== trend.at(-1)?.day && row.minor !== null,
@@ -252,7 +252,7 @@ function Trend(props: { data: Detail; inspection: Signal<Inspection | null> }): 
         points={points()}
         compact
         headline={props.inspection}
-        selectionKey={props.data.period ?? "month"}
+        selectionKey={props.data.period}
         sparse
       />
     </If>
@@ -328,7 +328,7 @@ export function AccountPage(props: {
   changePeriod: (period: NaviExtension.HoldingPeriod) => void;
 }): JSX.Element {
   const data = () => props.data;
-  const inspection = seriesSelection<Inspection | null>(() => data().period ?? "month", null);
+  const inspection = seriesSelection<Inspection | null>(() => data().period, null);
   const hasBalance = () => data().account.balance_minor !== null;
   // The host supplies consecutive observations ending today. A first
   // balance (including zero) is dated above; a curve needs a second day.
@@ -338,9 +338,8 @@ export function AccountPage(props: {
       testID="native-assets-account"
       summary={<AccountSummary data={data()} inspection={hasTrend() ? inspection() : null} />}
       chart={hasTrend() && <Trend data={data()} inspection={inspection} />}
-      // Hosts that do not name the range can only supply a month.
       range={
-        data().period && hasBalance() && (hasTrend() || data().period !== "month")
+        hasBalance() && (hasTrend() || data().period !== "month")
           ? {
               controlKey: "account-period",
               label: tr("期间"),

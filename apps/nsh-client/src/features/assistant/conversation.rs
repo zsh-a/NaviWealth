@@ -3,7 +3,7 @@
 use super::*;
 use crate::{
     features::capture::{
-        model::{AskAnswer, AskUser, Draft, PortionBasis, Turn},
+        model::{AskAnswer, AskUser, Draft, PortionBasis, Record, Turn},
         record_proposal, workflow as capture,
     },
     infrastructure::{backup::bundle as backup_bundle, photos},
@@ -539,10 +539,7 @@ pub enum SavedTarget {
     Meal(String),
     Account(String),
     Holding(String),
-    Batch {
-        id: String,
-        records: Rc<[crate::features::capture::model::Record]>,
-    },
+    Batch { id: String, records: Rc<[Record]> },
 }
 
 pub(crate) fn historical_receipt(segment: &str, id: &str) -> Result<store::RecordAction, String> {
@@ -569,7 +566,7 @@ pub(crate) fn saved_portion(meal: &navi_health::meal::Meal) -> Option<Box<Portio
     })
     .ok()??;
     match action.records.into_iter().nth(index)? {
-        crate::features::capture::model::Record::Meal {
+        Record::Meal {
             estimate, portion, ..
         } if action.status == store::RecordStatus::Saved && estimate.foods == meal.foods => portion,
         _ => None,
@@ -584,22 +581,20 @@ pub fn saved_target(action: &store::RecordAction) -> Result<SavedTarget, String>
     if let [single] = action.records.as_slice() {
         let record_id = capture::record_id(id, 0);
         match single {
-            crate::features::capture::model::Record::Money { .. }
+            Record::Money { .. }
                 if crate::features::finance::ledger::transactions_snapshot()
                     .iter()
                     .any(|t| t.id == record_id) =>
             {
                 return Ok(SavedTarget::Transaction(record_id));
             }
-            crate::features::capture::model::Record::Meal { .. }
-                if crate::features::health::meals::get(&record_id).is_some() =>
-            {
+            Record::Meal { .. } if crate::features::health::meals::get(&record_id).is_some() => {
                 return Ok(SavedTarget::Meal(record_id));
             }
-            crate::features::capture::model::Record::Balance { account, .. } => {
+            Record::Balance { account, .. } => {
                 return Ok(SavedTarget::Account(account.to_string()));
             }
-            crate::features::capture::model::Record::Trade { security, .. } => {
+            Record::Trade { security, .. } => {
                 if let Some(found) = crate::features::finance::ledger::holdings_snapshot()
                     .securities
                     .iter()
@@ -728,31 +723,109 @@ pub(super) fn offered_drafts(session: &Session) -> impl Iterator<Item = Draft> +
         .take(8)
 }
 
+/// References are one-based within the images sent in this request, not
+/// within the original draft. Never expose a private photo filename.
+fn record_context(record: &Record, original: &[String], images: &[String]) -> Value {
+    use navi_finance::{assets, holdings::format_units, money::format};
+    let mut value = match record {
+        Record::Money { day, draft, .. } => json!({"kind":"money","day":day,"money":draft}),
+        Record::Meal {
+            day,
+            time,
+            slot,
+            estimate,
+            payment,
+            ..
+        } => {
+            let foods: Vec<_> = estimate
+                .foods
+                .iter()
+                .map(|food| json!({"name":food.name,"grams":food.grams}))
+                .collect();
+            json!({"kind":"meal","day":day,"time":time,"slot":slot,"existing_payment":payment.as_ref().map(|p|json!({"id":p.entry.id,"diners":p.diners,"delivery":p.delivery})),"meal":{"title":estimate.title,"foods":foods}})
+        }
+        Record::Weight { day, kg, time, .. } => {
+            json!({"kind":"weight","day":day,"time":time,"weight_kg":kg})
+        }
+        Record::Trade {
+            day,
+            security,
+            currency,
+            kind,
+            quantity,
+            price,
+            amount,
+            fee,
+            cash,
+        } => {
+            let dividend = *kind == navi_finance::holdings::Kind::Dividend;
+            json!({"kind":"trade","day":day,"trade":{"security":security,"currency":currency,"kind":kind,
+                "quantity":(!dividend).then(|| format_units(*quantity)), "unit_price":(!dividend).then(|| format_units(*price)),
+                "amount":dividend.then(|| format(*amount)),"fee":format(*fee),"cash":cash}})
+        }
+        Record::Balance {
+            day,
+            account,
+            actual,
+        } => json!({"kind":"balance","day":day,
+            "balance":{"account":account,"actual":format(assets::displayed(account,*actual))}}),
+        Record::Price {
+            day,
+            security,
+            currency,
+            price,
+        } => json!({"kind":"price","day":day,
+            "price":{"security":security,"currency":currency,"unit_price":format_units(*price)}}),
+        Record::Note { day, text } => json!({"kind":"note","day":day,"note":text}),
+        Record::Account {
+            day,
+            account,
+            purpose,
+            opening,
+        } => json!({"kind":"account","day":day,
+            "account":{"name":account.name(),"purpose":purpose,"currency":account.currency(),
+                "opening":opening.map(|v| format(assets::displayed(account,v)))}}),
+        Record::Budget { day, monthly } => {
+            json!({"kind":"budget","day":day,"budget":{"monthly":monthly.map(format)}})
+        }
+    };
+    let numbers = record.image_numbers();
+    if !numbers.is_empty() {
+        let positions = numbers
+            .iter()
+            .filter_map(|n| {
+                let name = original.get(usize::from(n.checked_sub(1)?))?;
+                images
+                    .iter()
+                    .position(|image| image == name)
+                    .map(|index| index + 1)
+            })
+            .collect::<Vec<_>>();
+        value["images"] = json!(positions);
+    }
+    value
+}
+
+fn draft_context(draft: Draft, images: &[String]) -> Value {
+    let original = draft.sent_images();
+    let records = draft
+        .records
+        .iter()
+        .map(|record| record_context(record, &original, images))
+        .collect::<Vec<_>>();
+    json!({
+        "capture_id":draft.id,
+        "created_day":clock::day_of(draft.created_at_ms),
+        "created_at_ms":draft.created_at_ms,
+        "age_minutes":(clock::now_ms().saturating_sub(draft.created_at_ms) / 60_000).max(0),
+        "images_available":original.iter().all(|name| images.contains(name)),
+        "current_records":records,
+    })
+}
+
 pub(super) fn run_context(session: &Session, images: &[String]) -> Value {
     let drafts: Vec<_> = offered_drafts(session)
-        .map(|draft| {
-            let mut value = json!({"capture_id":draft.id,"created_day":clock::day_of(draft.created_at_ms),"created_at_ms":draft.created_at_ms,
-                "age_minutes":(clock::now_ms().saturating_sub(draft.created_at_ms) / 60_000).max(0)});
-            crate::features::models::vision::record_context(&mut value, &draft);
-            let original = draft.sent_images();
-            value["images_available"] = json!(original.iter().all(|name| images.contains(name)));
-            if let Some(records) = value["current_records"].as_array_mut() {
-                for record in records {
-                    if let Some(numbers) = record["images"].as_array_mut() {
-                        numbers.retain_mut(|number| {
-                            let Some(index) = number.as_u64()
-                                .and_then(|n| n.checked_sub(1))
-                                .and_then(|n| original.get(n as usize))
-                                .and_then(|name| images.iter().position(|candidate| candidate == name))
-                            else { return false; };
-                            *number = json!(index + 1);
-                            true
-                        });
-                    }
-                }
-            }
-            value
-        })
+        .map(|draft| draft_context(draft, images))
         .collect();
     json!({"pending_record_drafts":drafts,"editing_capture":session.editing_capture,
         "record_actions":session.record_actions.iter().rev().take(12).map(|action|json!({
@@ -857,7 +930,7 @@ fn apply_records(
     owner: &Message,
     resolver: &recall::Resolver,
 ) -> Result<(), String> {
-    use crate::features::{capture::model::Record, dining::PaymentProposal};
+    use crate::features::dining::PaymentProposal;
     #[derive(serde::Deserialize)]
     #[serde(deny_unknown_fields)]
     struct Link {
@@ -1045,7 +1118,7 @@ pub(crate) fn propose_records(
         && !owner.images.is_empty()
     {
         for record in &draft.records {
-            if let crate::features::capture::model::Record::Meal { day, .. } = record
+            if let Record::Meal { day, .. } = record
                 && !resolver.checked_meal(*day)
                 && (resolver.needs_task
                     || (available.iter().any(|t| t.name == "read_goals")
@@ -1369,7 +1442,7 @@ pub(crate) fn open_extension_records(
         .collect();
     draft.records = proposal.records;
     for record in &mut draft.records {
-        if let crate::features::capture::model::Record::Meal { estimate, .. } = record {
+        if let Record::Meal { estimate, .. } = record {
             for food in &mut estimate.foods {
                 if food.source == navi_health::nutrition::FoodSource::Estimate {
                     food.source = navi_health::nutrition::FoodSource::ExtensionEstimate;
@@ -1470,6 +1543,28 @@ pub fn set_question_answers(expected: &str, answers: &[AskAnswer]) -> Result<(),
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn draft_image_references_are_scoped_to_this_request() {
+        let record = Record::Weight {
+            day: "2026-12-20".parse().unwrap(),
+            kg: 72.5,
+            time: None,
+            images: vec![2],
+        };
+        let original = ["meal.jpg".into(), "scale.jpg".into()];
+        let changed = record_context(
+            &record,
+            &original,
+            &["scale.jpg".into(), "receipt.jpg".into()],
+        );
+        assert_eq!(changed["images"], json!([1]));
+        assert!(!changed.to_string().contains(".jpg"));
+        assert_eq!(
+            record_context(&record, &original, &original[..1])["images"],
+            json!([])
+        );
+    }
 
     fn user_photo_message(id: &str, at_ms: i64, targets: &[&str]) -> Message {
         Message {

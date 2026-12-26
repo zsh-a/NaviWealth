@@ -3,7 +3,7 @@ use super::details;
 use crate::{
     features::{
         capture::{model::Record, workflow as capture},
-        review::ui::review_note,
+        review::ui::note,
     },
     i18n::{catalog::copy, s},
     shell::{
@@ -215,7 +215,7 @@ pub(crate) fn observation_page(record: Rc<Record>) -> NavPage {
                 .text_color(color::ink()),
         );
     if matches!(*record, Record::Note { .. }) {
-        body = body.child(review_note::input(day));
+        body = body.child(note::input(day));
     } else {
         body = body
             .child(

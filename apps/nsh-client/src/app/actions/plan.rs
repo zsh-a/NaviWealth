@@ -27,6 +27,7 @@ pub(crate) mod imports;
 use accounts::Archive;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::sync::Arc;
 mod registry;
 mod removals;
 pub(crate) mod trackers;
@@ -391,22 +392,22 @@ fn check_allocation(entry: &Transaction, accounts: &[Account], linked: bool) -> 
 }
 
 fn prepare(rows: Vec<Change>, follow_up: Vec<super::Shortcut>) -> Result<Edit, String> {
-    let mut accounts = finance::accounts();
-    let mut archived = finance::archived_accounts().as_ref().clone();
+    let mut accounts = finance::accounts_snapshot();
+    let mut archived = finance::archived_accounts();
     for row in &rows {
         match row.pair()? {
             (_, Snapshot::Archive(next)) => {
                 if next.archived {
-                    archived.push(next.account);
+                    Arc::make_mut(&mut archived).push(next.account);
                 } else {
-                    archived.retain(|a| a != &next.account);
+                    Arc::make_mut(&mut archived).retain(|a| a != &next.account);
                 }
             }
             (_, Snapshot::Account(account, _)) => {
                 if accounts.contains(&account) {
                     return Err("account_exists".into());
                 }
-                accounts.push(account);
+                Arc::make_mut(&mut accounts).push(account);
             }
             (Snapshot::Absent(_), Snapshot::Transaction(next)) => {
                 if next.own_postings().any(|p| archived.contains(&p.account)) {

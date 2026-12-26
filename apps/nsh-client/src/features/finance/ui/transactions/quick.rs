@@ -46,8 +46,7 @@ fn similar(entry: &Transaction, saved: &[Transaction]) -> bool {
         return false;
     };
     let day = entry.at.date();
-    let first = saved.partition_point(|t| t.at.date() < day);
-    saved[first..].iter().take_while(|t| t.at.date() == day).any(|t| {
+    saved[finance::transaction_range(saved, day, day)].iter().any(|t| {
         matches!(parts(t), Some((Kind::Expense, other, _, value)) if other == account && amount == value)
     })
 }

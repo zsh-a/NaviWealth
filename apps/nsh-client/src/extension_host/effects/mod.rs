@@ -10,13 +10,13 @@ use crate::{
 };
 use jiff::civil::Date;
 use navi_extensions::{
-    AssetTool, Command, Inputs, PrivateDatabase, Query, RecordAction, RecordRef, RecordType,
-    RecordUtility, ReviewBodyTarget, ReviewFinanceTarget, ReviewSelection, Scope, ServiceCall,
-    TodayAction,
+    AssetTool, Command, HealthResult, Inputs, PrivateDatabase, Query, RecordAction, RecordRef,
+    RecordType, RecordUtility, ReviewBodyTarget, ReviewFinanceTarget, ReviewSelection, Scope,
+    ServiceCall, SpendingCategory, SpendingResult, TodayAction,
 };
 use navi_finance::{account::Account, journal::Transaction, review};
 use navi_health::{meal::Day, recognition::Lang};
-use serde_json::{Value, json};
+use serde_json::Value;
 
 mod account_detail;
 pub(crate) use account_detail::action as account_action;
@@ -45,11 +45,8 @@ pub(crate) fn selected_review_scope(selection: ReviewSelection) -> Scope {
 fn spending_in(entries: &[Transaction], from: &str, to: &str, lang: Lang) -> Result<Value, String> {
     let first = from.parse::<Date>().map_err(|_| "invalid spending start")?;
     let last = to.parse::<Date>().map_err(|_| "invalid spending end")?;
-    let start = entries.partition_point(|entry| entry.at.date() < first);
-    let end = entries
-        .partition_point(|entry| entry.at.date() <= last)
-        .max(start);
-    let summary = review::spending(&entries[start..end], first, last);
+    let rows = &entries[finance::transaction_range(entries, first, last)];
+    let summary = review::spending(rows, first, last);
     let category_count = summary.categories.len();
     let categories = summary
         .categories
@@ -59,13 +56,21 @@ fn spending_in(entries: &[Transaction], from: &str, to: &str, lang: Lang) -> Res
             let label = Account::parse(&name).ok().map_or(name.clone(), |account| {
                 crate::features::records::record_labels::category_label_for(&account, lang)
             });
-            json!({"name": label, "minor": minor.to_string()})
+            SpendingCategory {
+                name: label,
+                minor: minor.to_string(),
+            }
         })
         .collect::<Vec<_>>();
-    Ok(json!({
-        "currency": "CNY", "from": from, "to": to,
-        "total_minor": summary.total.to_string(), "category_count": category_count, "categories": categories,
-    }))
+    serde_json::to_value(SpendingResult {
+        currency: "CNY".into(),
+        from: from.into(),
+        to: to.into(),
+        total_minor: summary.total.to_string(),
+        category_count,
+        categories,
+    })
+    .map_err(|error| error.to_string())
 }
 
 fn project_health(
@@ -78,9 +83,13 @@ fn project_health(
     let last = to.parse::<Date>().map_err(|_| "invalid health end")?;
     let series = projection
         .series(spec, Some((Day(first), Day(last))))
-        .filter(spec, Some((first, last)))
         .ok_or("health series not available")?;
-    Ok(json!({"from":from,"to":to,"series":series}))
+    serde_json::to_value(HealthResult {
+        from: from.into(),
+        to: to.into(),
+        series,
+    })
+    .map_err(|error| error.to_string())
 }
 
 mod commands;

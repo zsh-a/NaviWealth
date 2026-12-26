@@ -3,8 +3,8 @@
 Types with the same name must have the same fields and values. Following what
 each side sends then compares nested types, whatever they are called: a
 declaration may not promise more than the host sends, or let an extension send
-what the host refuses. Being stricter than Rust, or tolerating an older host,
-is fine.
+what the host refuses. Query results must also describe which fields the
+host always sends, including fields whose value may be null.
 """
 from pathlib import Path
 import re
@@ -23,8 +23,8 @@ SENT_BY_HOST = {name: name for name in (
     "EnrichmentInput", "ForegroundEvent", "HookInput", "ImportFile", "Inputs", "IntegrationResponse",
     "IntegrationTaskInput", "IntegrationTaskResult",
 )} | {"PickedTextFile": "TextFile", "PublicSearchResult": "SourceResult"}
-# Built in the client, without a type in navi-extensions.
-CLIENT_RESULTS = {"spending"}
+# Query variants normally return <Variant>Result or the identically named type.
+QUERY_TYPES = {"ReviewReading": "ReviewReadingDetail", "Record": "RecordRow"}
 # Optional on the shared Rust type, but checked before the host sends it.
 ALWAYS_SENT = {"HookInput.rows[].account", "HookInput.rows[].id"}
 NUMBERS = {f"{sign}{bits}" for sign in "iu" for bits in (8, 16, 32, 64, "size")} | {"f32", "f64"}
@@ -169,6 +169,9 @@ class TypeScript:
             return [ANY]
         if name == "Readonly":
             return self.shape(args[0], scope)
+        if name == "Required":
+            return [("object", {key: (False, value, inner) for key, (_, value, inner) in fields.items()})
+                    for _, fields in self.shape(args[0], scope)]
         if name == "Record":
             keys = self.shape(args[0], scope)
             if all(key[0] == "literal" for key in keys):
@@ -338,6 +341,8 @@ class Comparison:
                 self.report(place, "optional in TypeScript, required by Rust")
             if self.sender == "host" and omitted and not absent:
                 self.report(place, "the host may omit it, TypeScript always expects it")
+            if self.sender == "host" and absent and not omitted:
+                self.report(place, "optional in TypeScript, always sent by the host")
             values = [value for _, node, inner in found for value in self.script.shape(node, inner)]
             self.nullable(rust, values, place, scope, omitted)
 
@@ -377,7 +382,7 @@ class Comparison:
         return re.sub(r"(?<!^)(?=[A-Z])", separator, name).lower() if separator else name
 
 
-def compare(rust_sources, script_source, sent_by_extensions=(), sent_by_host=(), results=()):
+def compare(rust_sources, script_source, sent_by_extensions=(), sent_by_host=()):
     rust, script = Rust(rust_sources), TypeScript(script_source)
     comparison = Comparison(rust, script)
     for name in sorted(rust.types.keys() & script.types.keys()):
@@ -386,26 +391,52 @@ def compare(rust_sources, script_source, sent_by_extensions=(), sent_by_host=(),
     for sender, pairs in (("extension", sent_by_extensions), ("host", sent_by_host)):
         for name in pairs:
             comparison.named(name, pairs[name], sender)
-    if results:
+    if "Query" in sent_by_extensions:
         comparison.sender = "host"
         (_, declared), = script.shape(("name", "QueryResults", []))
-        for name, (_, node, scope) in declared.items():
-            if name in results:
-                comparison.types((results[name], []), script.shape(node, scope), f"QueryResults.{name}")
-            elif name not in CLIENT_RESULTS:
-                comparison.report(f"QueryResults.{name}", "no Rust result type found")
+        _, serde, variants, _ = rust.types["Query"]
+        kinds = {own.get("rename", comparison.wire(kind, serde.get("rename_all"))): kind
+                 for kind, own, _, _ in variants}
+        for unknown in sorted(declared.keys() - kinds.keys()):
+            comparison.report(f"QueryResults.{unknown}", "no matching Rust query")
+        for name, kind in kinds.items():
+            result = QUERY_TYPES.get(kind, f"{kind}Result" if f"{kind}Result" in rust.types else kind)
+            path = f"QueryResults.{name}"
+            if name not in declared:
+                comparison.report(path, "missing TypeScript result")
+            elif result not in rust.types:
+                comparison.report(path, f"no Rust result type {result}")
+            else:
+                _, node, scope = declared[name]
+                comparison.types((result, []), script.shape(node, scope), path)
     return comparison.problems
 
 
 class ContractTests(unittest.TestCase):
     def test_typescript_matches_the_rust_wire_types(self):
-        effects = (RUST / "effects/mod.rs").read_text()
-        results = {Comparison.wire(kind, "kebab-case"): name for kind, name in re.findall(
-            r"QueryKind::(\w+) => \{\s*(?:let \w+: (?:crate::)?)?(\w+)(?:::parse| =)", effects)}
         problems = compare([path.read_text() for path in sorted(RUST.rglob("*.rs"))],
                            "\n".join(path.read_text() for path in sorted(SDK.glob("*.d.ts"))),
-                           SENT_BY_EXTENSIONS, SENT_BY_HOST, results)
+                           SENT_BY_EXTENSIONS, SENT_BY_HOST)
         self.assertEqual(problems, [], "\n" + "\n".join(problems))
+
+    def test_every_query_has_one_current_result(self):
+        rust = [
+            '#[derive(Serialize, Deserialize)]\n#[serde(tag = "type", rename_all = "kebab-case")]\n'
+            'pub enum Query { ReadDay {} }',
+            '#[derive(Serialize, Deserialize)]\npub struct ReadDayResult { pub total: u32 }',
+        ]
+        def results(fields):
+            script = 'export type Query = { type: "read-day" }; export type QueryResults = {' + fields + '};'
+            return set(compare(rust, script, {"Query": "Query"}))
+
+        self.assertEqual(results('"read-day": { total: number }'), set())
+        self.assertEqual(results('"other": { total: number }'), {
+            "QueryResults.read-day: missing TypeScript result",
+            "QueryResults.other: no matching Rust query",
+        })
+        self.assertEqual(results('"read-day": { total?: number }'), {
+            "QueryResults.read-day.total: optional in TypeScript, always sent by the host",
+        })
 
     def test_differences_are_reported_with_their_path(self):
         serde = "#[derive(Serialize, Deserialize)]\n#[serde(%s)]\npub "
@@ -439,7 +470,8 @@ class ContractTests(unittest.TestCase):
                                                 "Ask<show-row>.row.extra: Rust number, TypeScript ['string']"}),
             ("day: string | null", "day: string", {"Row.day: the host may send null, TypeScript does not allow it"}),
             ("note?: string", "note: string", {"Row.note: the host may omit it, TypeScript always expects it"}),
-            ("id: string", "id?: string", {"Ask<show-row>.row.id: optional in TypeScript, required by Rust"}),
+            ("id: string", "id?: string", {"Ask<show-row>.row.id: optional in TypeScript, required by Rust",
+                                           "Row.id: optional in TypeScript, always sent by the host"}),
             ("id: string", "id: string | null", {"Ask<show-row>.row.id: TypeScript allows null, Rust refuses it"}),
         ):
             with self.subTest(change=after or f"without {before}"):

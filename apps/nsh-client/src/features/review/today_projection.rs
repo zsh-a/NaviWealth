@@ -1,5 +1,6 @@
 //! Shared Today and exact-day body projections; presentation stays in the UI.
 use crate::features::{
+    finance::ledger,
     health::{body_metrics, measurements, weights},
     settings::preferences as settings,
 };
@@ -66,10 +67,8 @@ pub(crate) fn budget_pace(
     let first = day.0.first_of_month();
     let spent_before = if day.0 > first {
         let yesterday = day.plus_days(-1).0;
-        let start = entries.partition_point(|entry| entry.at.date() < first);
-        let end = entries.partition_point(|entry| entry.at.date() <= yesterday);
         flow_in(
-            &entries[start..end],
+            &entries[ledger::transaction_range(entries, first, yesterday)],
             first,
             yesterday,
             Currency::CNY,
@@ -82,10 +81,8 @@ pub(crate) fn budget_pace(
     let days_left = u32::try_from(day.0.days_in_month() - day.0.day() + 1).ok()?;
     // A forecast may never excuse more than actual gross CNY expenses.
     let paid_today = if paid_today > 0 {
-        let start = entries.partition_point(|t| t.at.date() < day.0);
-        let gross = entries[start..]
+        let gross = entries[ledger::transaction_range(entries, day.0, day.0)]
             .iter()
-            .take_while(|t| t.at.date() == day.0)
             .flat_map(|t| &t.postings)
             .filter(|p| {
                 p.account.kind() == navi_finance::account::AccountKind::Expenses

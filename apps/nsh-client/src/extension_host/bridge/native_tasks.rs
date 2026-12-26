@@ -9,6 +9,7 @@ use crate::{
         Extension,
         bridge::{consent, native_pages},
         capabilities::{file_tasks, model_tasks, source_tasks},
+        inputs as ext_inputs,
     },
     features::extensions::{
         extension_model::ModelTaskReceipt, extension_proposal::ExtensionReceipt,
@@ -38,7 +39,7 @@ impl Context {
         {
             return Err(consent::stale());
         }
-        let inputs = native_pages::observations(&owner, scope.clone())?;
+        let inputs = ext_inputs::build(owner.manifest(), &owner.granted, scope.clone())?;
         Ok(Self {
             revision: crate::extension_host::revision(id),
             owner,
@@ -68,7 +69,7 @@ impl Context {
             && !crate::shell::record_actions::unrelated_overlay_open()
             && native_pages::visual_extension(self.id(), &self.scope).is_ok_and(|owner| {
                 owner == self.owner
-                    && native_pages::observations(&owner, self.scope.clone())
+                    && ext_inputs::build(owner.manifest(), &owner.granted, self.scope.clone())
                         .is_ok_and(|inputs| inputs == self.inputs)
             })
     }

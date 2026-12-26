@@ -1,6 +1,6 @@
 import { DesignTodayView } from "naviwealth/native";
 import { command } from "naviwealth-sdk/commands";
-import { Contribution, TodaySuggestions } from "naviwealth-sdk/contributions";
+import { Contribution, TodayQuickLog, TodaySuggestions } from "naviwealth-sdk/contributions";
 import { civilDate } from "naviwealth-sdk/format";
 import { useJournalActions } from "naviwealth-sdk/journal";
 import { useQuery } from "naviwealth-sdk/queries";
@@ -201,7 +201,8 @@ export function Page(props: NativePageProps) {
       )}
       {/* Keep contributions mounted while Today refreshes after a log or preference change. */}
       <View style={{ gap: 4 }}>
-        <Contribution kind="today" extension={ID} scope={props.scope} nativePlacement="quick-log" />
+        <TodayQuickLog extension={ID} scope={props.scope} />
+        <Contribution kind="today" extension={ID} scope={props.scope} />
       </View>
       {props.scope.type === "tab" && <DesignTodayView />}
     </View>

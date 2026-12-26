@@ -172,9 +172,7 @@ pub(crate) fn purchases(
     entries: &[Transaction],
     day: navi_health::meal::Day,
 ) -> impl DoubleEndedIterator<Item = &Transaction> {
-    let start = entries.partition_point(|t| t.at.date() < day.0);
-    let end = entries.partition_point(|t| t.at.date() <= day.0);
-    entries[start..end]
+    entries[super::finance::ledger::transaction_range(entries, day.0, day.0)]
         .iter()
         .filter(|t| t.purchase().is_some())
 }

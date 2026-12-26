@@ -159,6 +159,14 @@ fn backed_up(dav: &Dav) -> Result<Vec<u8>, String> {
         [today().to_string()],
     )
     .unwrap();
+    db.execute(
+        "INSERT INTO review_readings VALUES ('week-2026-12-07-CNY',?1,?2,'model',42)",
+        [
+            r#"{"text":[{"Fact":"spend"}],"highlights":[],"questions":[]}"#,
+            r#"[{"id":"spend","label":"Spent","value":"¥72","lines":["Meals"]}]"#,
+        ],
+    )
+    .unwrap();
     // Market-cache rows: present on the device, absent from the backup.
     // Leave a full UTC day before now so the following day's 01:00 fetch
     // cannot lie in the future during early-morning test runs.
@@ -368,6 +376,21 @@ fn encrypted_backup_creates_the_folder_and_restores_on_a_fresh_install() -> Resu
         .query_row("SELECT text FROM review_notes", [], |r| r.get(0))
         .unwrap();
     assert_eq!(note, "Lighter dinners.");
+    let reading: (String, String) = db
+        .query_row(
+            "SELECT body, facts FROM review_readings WHERE period='week-2026-12-07-CNY'",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(&reading.0).unwrap()["text"][0]["Fact"],
+        "spend"
+    );
+    assert_eq!(
+        serde_json::from_str::<Value>(&reading.1).unwrap()[0]["value"],
+        "¥72"
+    );
     let body: String = db
         .query_row("SELECT body FROM wearable_days", [], |r| r.get(0))
         .unwrap();

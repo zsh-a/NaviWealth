@@ -2,7 +2,8 @@
 //! Reads are tracked, so a change to the ledger reruns the extensions that use it.
 
 use navi_extensions::{
-    EventInput, HoldingInput, Inputs, Manifest, Permission, RecordInput, Scope, Txn,
+    EventInput, HoldingInput, Inputs, MAX_SAFE_INTEGER, Manifest, Permission, RecordInput, Scope,
+    SharedInput, Txn,
 };
 use navi_finance::{account::AccountKind, currency::Currency};
 
@@ -41,59 +42,55 @@ pub(super) fn own_event_rows(
     today: Day,
 ) -> Option<Vec<extensions::EventRecord>> {
     let days = manifest.inputs.events_days?;
-    if matches!(
-        scope,
-        Scope::Account { .. } | Scope::Holding { .. } | Scope::Record { .. }
-    ) || scope.is_nonfinance_record()
-    {
+    if !scope.is_general() {
         return None;
     }
-    let floor = today.plus_days(-i32::from(days));
-    let (first, last) = match scope {
-        Scope::Review { from, to } => (
-            from.parse::<Day>().unwrap_or(today).max(floor),
-            to.parse::<Day>().unwrap_or(today).min(today),
-        ),
-        _ => (floor, today),
+    let Some(range) = scope.read_window(today.0, days) else {
+        return Some(Vec::new());
     };
     Some(
         extensions::storage::events::visible_snapshot()
             .iter()
-            .filter(|event| {
-                event.extension_id == manifest.id && (first..=last).contains(&event.day)
-            })
+            .filter(|event| event.extension_id == manifest.id && range.contains(&event.day.0))
             .cloned()
             .collect(),
     )
 }
 
-/// Builds `manifest`'s inputs: only what it asked for and was granted.
-pub fn build(manifest: &Manifest, granted: &[Permission], scope: Scope) -> Inputs {
+/// Resolve the complete dependency graph before projecting any private rows.
+pub(super) fn build(
+    manifest: &Manifest,
+    granted: &[Permission],
+    scope: Scope,
+) -> Result<Inputs, String> {
+    let shared = extensions::registry::pairs::snapshot(manifest, &scope)
+        .ok_or("extension dependencies unavailable")?;
+    with_shared(manifest, granted, scope, shared)
+}
+
+/// Publication checks already have a resolved dependency snapshot. Resolving
+/// the graph again here would recurse through those same publications.
+pub(super) fn with_shared(
+    manifest: &Manifest,
+    granted: &[Permission],
+    scope: Scope,
+    shared: Vec<SharedInput>,
+) -> Result<Inputs, String> {
     let today = clock::today();
-    let bounds = |days: u16| {
-        let (first, last) = match &scope {
-            Scope::Review { from, to } => (
-                from.parse::<Day>().unwrap_or(today),
-                to.parse::<Day>().unwrap_or(today).min(today),
-            ),
-            _ => (today.plus_days(-i32::from(days)), today),
-        };
-        (first.max(today.plus_days(-i32::from(days))), last)
-    };
     let transactions = match manifest.inputs.transactions_days {
         Some(days)
             if granted.contains(&Permission::ReadFinance)
                 && !matches!(scope, Scope::Holding { .. })
                 && !scope.is_nonfinance_record() =>
         {
-            let (first, last) = bounds(days);
+            let entries = finance::transactions_snapshot();
+            let range = scope
+                .read_window(today.0, days)
+                .map(|days| finance::transaction_range(&entries, *days.start(), *days.end()))
+                .unwrap_or_default();
             Some(
-                finance::transactions_snapshot()
+                entries[range]
                     .iter()
-                    .filter(|t| {
-                        let day = Day(t.at.date());
-                        day >= first && day <= last
-                    })
                     .filter_map(|t| {
                         // Spending is what went to expense accounts; income what came from income.
                         let spent = navi_finance::money::sum(
@@ -115,6 +112,9 @@ pub fn build(manifest: &Manifest, granted: &[Permission], scope: Scope) -> Input
                                 .map(|p| p.amount.saturating_neg()),
                         );
                         let minor = earned.saturating_sub(spent);
+                        if minor == 0 || !(-MAX_SAFE_INTEGER..=MAX_SAFE_INTEGER).contains(&minor) {
+                            return None;
+                        }
                         let mut own = t
                             .own_postings()
                             .filter(|p| p.account.currency() == Currency::CNY);
@@ -125,12 +125,11 @@ pub fn build(manifest: &Manifest, granted: &[Permission], scope: Scope) -> Input
                         if !match &scope {
                             Scope::Account { id } => account.as_ref() == Some(id),
                             Scope::Record { id } => id == &t.id,
-                            Scope::Holding { .. } => false,
                             _ => true,
                         } {
                             return None;
                         }
-                        (minor != 0).then(|| Txn {
+                        Some(Txn {
                             day: Day(t.at.date()).to_string(),
                             payee: t.payee.clone(),
                             minor,
@@ -145,7 +144,7 @@ pub fn build(manifest: &Manifest, granted: &[Permission], scope: Scope) -> Input
     };
     let holding = match &scope {
         Scope::Holding { id } if granted.contains(&Permission::ReadHoldings) => {
-            let book = finance::holdings();
+            let book = finance::holdings_snapshot();
             book.securities
                 .iter()
                 .find(|security| &security.id == id)
@@ -165,35 +164,44 @@ pub fn build(manifest: &Manifest, granted: &[Permission], scope: Scope) -> Input
         }
         _ => None,
     };
-    Inputs {
+    let record = health::record(manifest, granted, &scope, today)
+        .or_else(|| selected_event(manifest, &scope, today, &shared))
+        .filter(|record| record.check().is_ok());
+    Ok(Inputs {
         today: today.to_string(),
         transactions,
         events: own_events(manifest, &scope, today),
-        storage: Default::default(),
+        storage: extensions::storage(&manifest.id)?,
         holding,
-        shared: Vec::new(),
+        shared,
         health: health::series(manifest, granted, &scope, today),
-        record: health::record(manifest, granted, &scope, today)
-            .or_else(|| selected_event(manifest, &scope, today)),
+        record,
         scope,
-    }
+    })
 }
 
 /// Selected event details are not permission to read the owner's unrelated
 /// records. Own kinds use the manifest's event window; foreign kinds require
 /// the exact current pair grant and matching stored kind semantics.
-fn selected_event(manifest: &Manifest, scope: &Scope, today: Day) -> Option<RecordInput> {
+fn selected_event(
+    manifest: &Manifest,
+    scope: &Scope,
+    today: Day,
+    shared: &[SharedInput],
+) -> Option<RecordInput> {
     let Scope::Event { owner, id } = scope else {
         return None;
     };
     let event = extensions::selected_event(owner, id)?;
-    if event.day > today {
-        return None;
-    }
+    let in_window = |days| {
+        scope
+            .read_window(today.0, days)
+            .is_some_and(|range| range.contains(&event.day.0))
+    };
     let kind = event.recorded_kind();
     let permitted = if owner == &manifest.id {
         manifest.inputs.events_days.is_some_and(|days| {
-            event.day >= today.plus_days(-i32::from(days))
+            in_window(days)
                 && (manifest
                     .record_kinds
                     .iter()
@@ -202,15 +210,16 @@ fn selected_event(manifest: &Manifest, scope: &Scope, today: Day) -> Option<Reco
                         && navi_extensions::is_owner_kind_id(&kind.id)))
         })
     } else {
-        extensions::outgoing_pairs(&manifest.id).iter().any(|pair| {
-            pair.granted
-                && &pair.dependency.provider == owner
-                && manifest.dependencies.contains(&pair.dependency)
-                && pair.dependency.record_kinds.contains(&kind.id)
-                && pair
-                    .dependency
-                    .events_days
-                    .is_some_and(|days| event.day >= today.plus_days(1 - i32::from(days)))
+        manifest.dependencies.iter().any(|dep| {
+            &dep.provider == owner
+                && dep.record_kinds.contains(&kind.id)
+                && dep.events_days.is_some_and(in_window)
+        }) && shared.iter().any(|provider| {
+            &provider.provider == owner
+                && provider
+                    .records
+                    .iter()
+                    .any(|record| record.kind.id == kind.id && record.kind.value == kind.value)
         })
     };
     permitted.then(|| RecordInput::Event {

@@ -437,10 +437,7 @@ impl SnapshotDetailResult {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::{
-        Effect, Inputs, Interaction, PageRequest, Permission, Query, QueryKind, RouteParam,
-        RouteParamKind, Slot,
-    };
+    use crate::{Inputs, PageRequest, Permission, Query, RouteParam, RouteParamKind, Slot};
     use serde_json::json;
 
     const TODAY: &str = "2026-12-06";
@@ -516,40 +513,22 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn snapshot_queries_and_results_require_exact_scope_and_grant() {
+    fn snapshot_queries_require_exact_scope_and_grant() {
         let manifest = manifest();
         let page = PageRequest {
             offset: 0,
             limit: 16,
         };
         let queries = [
-            Effect::Query {
-                id: "history".into(),
-                query: Query::SnapshotHistory {
-                    period: HoldingPeriod::All,
-                    page,
-                    gaps: page,
-                },
+            Query::SnapshotHistory {
+                period: HoldingPeriod::All,
+                page,
+                gaps: page,
             },
-            Effect::Query {
-                id: "detail".into(),
-                query: Query::SnapshotDetail {
-                    id: "1".into(),
-                    balances: page,
-                    holdings: page,
-                },
-            },
-        ];
-        let replies = [
-            Interaction::QueryResult {
-                id: "history".into(),
-                query: QueryKind::SnapshotHistory,
-                value: serde_json::to_value(history()).unwrap(),
-            },
-            Interaction::QueryResult {
-                id: "detail".into(),
-                query: QueryKind::SnapshotDetail,
-                value: serde_json::to_value(detail()).unwrap(),
+            Query::SnapshotDetail {
+                id: "1".into(),
+                balances: page,
+                holdings: page,
             },
         ];
         for id in ["1", "2", "0", "-1", "01"] {
@@ -564,17 +543,13 @@ pub(crate) mod tests {
             let grant = [Permission::ReadValuationSnapshots];
             assert!(
                 queries[0]
-                    .check_context(&manifest, &grant, &selected, None)
+                    .check_context(&manifest, &grant, &selected)
                     .is_err()
             );
-            assert!(
-                queries[1]
-                    .check_context(&manifest, &[], &selected, None)
-                    .is_err()
-            );
+            assert!(queries[1].check_context(&manifest, &[], &selected).is_err());
             assert_eq!(
                 queries[1]
-                    .check_context(&manifest, &grant, &selected, None)
+                    .check_context(&manifest, &grant, &selected)
                     .is_ok(),
                 id == "1"
             );
@@ -605,33 +580,13 @@ pub(crate) mod tests {
             let grant = [Permission::ReadValuationSnapshots];
             for query in &queries {
                 assert_eq!(
-                    query
-                        .check_context(&manifest, &grant, &inputs, None)
-                        .is_ok(),
+                    query.check_context(&manifest, &grant, &inputs).is_ok(),
                     valid
                 );
-                assert!(query.check_context(&manifest, &[], &inputs, None).is_err());
+                assert!(query.check_context(&manifest, &[], &inputs).is_err());
                 assert!(
                     query
-                        .check_context(
-                            &manifest,
-                            &[Permission::ReadValuationRecords],
-                            &inputs,
-                            None
-                        )
-                        .is_err()
-                );
-            }
-            for reply in &replies {
-                assert_eq!(
-                    reply
-                        .check(&manifest, &grant, &inputs, Slot::ExtensionPage)
-                        .is_ok(),
-                    valid
-                );
-                assert!(
-                    reply
-                        .check(&manifest, &[], &inputs, Slot::ExtensionPage)
+                        .check_context(&manifest, &[Permission::ReadValuationRecords], &inputs)
                         .is_err()
                 );
             }
@@ -642,17 +597,14 @@ pub(crate) mod tests {
             ..Default::default()
         };
         for id in ["-1", "0", "01", "1.0", "9223372036854775808"] {
-            let query = Effect::Query {
-                id: "detail".into(),
-                query: Query::SnapshotDetail {
-                    id: id.into(),
-                    balances: page,
-                    holdings: page,
-                },
+            let query = Query::SnapshotDetail {
+                id: id.into(),
+                balances: page,
+                holdings: page,
             };
             assert!(
                 query
-                    .check_context(&manifest, &manifest.permissions, &inputs, None)
+                    .check_context(&manifest, &manifest.permissions, &inputs)
                     .is_err()
             );
         }
@@ -660,17 +612,14 @@ pub(crate) mod tests {
             offset: 0,
             limit: 17,
         };
-        let query = Effect::Query {
-            id: "history".into(),
-            query: Query::SnapshotHistory {
-                period: HoldingPeriod::All,
-                page,
-                gaps: oversized,
-            },
+        let query = Query::SnapshotHistory {
+            period: HoldingPeriod::All,
+            page,
+            gaps: oversized,
         };
         assert!(
             query
-                .check_context(&manifest, &manifest.permissions, &inputs, None)
+                .check_context(&manifest, &manifest.permissions, &inputs)
                 .is_err()
         );
     }
@@ -789,26 +738,8 @@ pub(crate) mod tests {
 
     #[test]
     fn maximal_snapshot_detail_projection_fits_existing_result_bound() {
-        let manifest = manifest();
-        let value = serde_json::to_value(large_detail()).unwrap();
-        assert!(serde_json::to_vec(&value).unwrap().len() < 64 * 1024);
-        let reply = Interaction::QueryResult {
-            id: "detail".into(),
-            query: QueryKind::SnapshotDetail,
-            value,
-        };
-        let inputs = Inputs {
-            today: TODAY.into(),
-            scope: feature(),
-            ..Default::default()
-        };
-        reply
-            .check(
-                &manifest,
-                &manifest.permissions,
-                &inputs,
-                Slot::ExtensionPage,
-            )
-            .unwrap();
+        let detail = large_detail();
+        detail.check(TODAY).unwrap();
+        assert!(serde_json::to_vec(&detail).unwrap().len() < 64 * 1024);
     }
 }

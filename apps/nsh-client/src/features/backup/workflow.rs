@@ -776,6 +776,7 @@ async fn apply(
         crate::extension_host::suspend_for_restore();
         crate::extension_host::capabilities::integrations::clear_after_restore();
         crate::features::health::measurements::clear_live();
+        crate::features::review::reading::clear_after_restore();
         if committed == navi_storage::Replacement::Reopen || reload_restored().is_err() {
             log::error!("backup: restore committed; reopen required");
             global::<ReopenRequired>().set(ReopenRequired(true));

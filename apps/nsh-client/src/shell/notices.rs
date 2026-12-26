@@ -1,24 +1,18 @@
 use nsh_core::prelude::*;
 
-/// The screen owns connectivity.
 #[derive(Clone, PartialEq, Props)]
-pub struct DesignNoticesProps {
-    /// Today renders the host's task list. Other pages show connectivity.
-    pub today: Prop<bool>,
-}
+pub struct DesignNoticesProps {}
 
+/// Offline status for the page that mounts the shared header.
 #[component]
-pub fn DesignNotices(props: DesignNoticesProps) -> impl IntoElement {
-    when(
-        move || !props.today.get(),
-        crate::ui::feedback::offline_notice,
-    )
+pub fn DesignNotices(_props: DesignNoticesProps) -> impl IntoElement {
+    crate::ui::feedback::offline_notice()
 }
 
-/// The pinned personal view on Today.
 #[derive(Clone, PartialEq, Props)]
 pub struct DesignTodayViewProps {}
 
+/// The pinned personal view on Today.
 #[component]
 pub fn DesignTodayView(_props: DesignTodayViewProps) -> impl IntoElement {
     crate::features::assistant::ui::studio::today_view()

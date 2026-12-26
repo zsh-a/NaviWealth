@@ -2,7 +2,7 @@ import { expect, open, test } from "nsh/test";
 
 // NW_PREVIEW=weights nsh test --target linux tests/ui/body-detail-native.test.ts
 // The preview fixture is private and synthetic, never the owner's database.
-test("V5 saved body record detail", async () => {
+test("saved body record detail", async () => {
   for (const colorScheme of ["light", "dark"] as const) {
     const app = await open("../..", {
       locale: "en-US",
@@ -17,7 +17,7 @@ test("V5 saved body record detail", async () => {
     await app.press("label:/^Body metrics, /");
     await app.waitFor("task-sheet >> text:BMI");
     expect(app.shows("Save weight")).toBe(false);
-    await app.screenshot(`.nsh/v5-body-detail-${colorScheme}.png`);
+    await app.screenshot(`.nsh/body-detail-${colorScheme}.png`);
     await app.press("label:Edit weight");
     await app.waitFor("text:Save weight");
     await app.press("label:Back");

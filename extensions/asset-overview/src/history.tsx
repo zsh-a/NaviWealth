@@ -167,8 +167,7 @@ export function HistoryOverview(props: {
   inspection: Signal<Inspection | null>;
   points: HistoryPoint[];
   period: HeroPeriod;
-  /** Earlier hosts do not offer the complete range on this page. */
-  complete: boolean;
+  canReadFullHistory: boolean;
   requested: HeroPeriod;
   changePeriod: (period: HeroPeriod) => void;
   loading: boolean;
@@ -228,7 +227,7 @@ export function HistoryOverview(props: {
           controlKey="hero-period"
           label={tr("期间")}
           value={props.requested}
-          options={ASSET_PERIODS.filter((item) => props.complete || item.value !== "all")}
+          options={ASSET_PERIODS.filter((item) => props.canReadFullHistory || item.value !== "all")}
           onChange={props.changePeriod}
         />
       </If>

@@ -147,7 +147,7 @@ pub enum DraftKind {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct InputSpec {
-    /// Days of transactions before today (needs [`Permission::ReadFinance`]).
+    /// Transaction window including today (needs [`Permission::ReadFinance`]).
     #[serde(default)]
     pub transactions_days: Option<u16>,
     /// Inclusive history window ending today; requires ReadPortfolioHistory.
@@ -158,7 +158,7 @@ pub struct InputSpec {
     /// Owner-granted record query kinds and inclusive civil-day window.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub records: Option<crate::RecordReadSpec>,
-    /// Days of this package's own event records; never another namespace.
+    /// Own event window including today; never another namespace.
     #[serde(default)]
     pub events_days: Option<u16>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -284,7 +284,7 @@ impl RouteParamKind {
                 text.chars().count() <= 256 && !text.chars().any(char::is_control)
             }
             (Self::Integer, RouteParam::Integer(n)) => {
-                (-9_007_199_254_740_991..=9_007_199_254_740_991).contains(n)
+                (-crate::MAX_SAFE_INTEGER..=crate::MAX_SAFE_INTEGER).contains(n)
             }
             (Self::Boolean, RouteParam::Boolean(_)) => true,
             (Self::Day, RouteParam::Text(day)) => day

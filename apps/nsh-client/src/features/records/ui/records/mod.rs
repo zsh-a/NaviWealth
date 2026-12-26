@@ -10,7 +10,7 @@ use nsh_core::prelude::*;
 use crate::{
     features::{
         finance::ui::transactions::transaction_row,
-        records::record_projection::{DayHeader, DayRecords, Entry, Filter, day_index},
+        records::record_projection::{ConfirmedRecords, DayHeader, DayRecords, Entry},
     },
     i18n::{format, s},
     infrastructure::clock,
@@ -19,28 +19,18 @@ use crate::{
 };
 use navi_health::{meal::Day, weight::records::Weight};
 
-/// The same native timeline, explicitly focused on a semantic Records day.
-/// Keep the selected Records extension intact; Back returns to the invoking
-/// detail page, and All days returns to the user's chosen Records tab.
+/// Back returns to the invoking detail; All days opens the selected provider.
 pub fn records_day_page(
     day: Day,
-    kind: crate::shell::nav::RecordsFocus,
+    filter: navi_extensions::RecordFocus,
 ) -> nsh_core::element::NavPage {
     use crate::shell::components::parts::{status_bar, top_bar};
-    let focus = signal(Some(day));
-    let selected = match kind {
-        crate::shell::nav::RecordsFocus::All => Filter::All,
-        crate::shell::nav::RecordsFocus::Transactions => Filter::Transactions,
-        crate::shell::nav::RecordsFocus::Meal => Filter::Meal,
-        crate::shell::nav::RecordsFocus::Body => Filter::Body,
-        crate::shell::nav::RecordsFocus::Weight => Filter::Weight,
-        crate::shell::nav::RecordsFocus::Garmin => Filter::Garmin,
-        crate::shell::nav::RecordsFocus::Event => Filter::Event,
-    };
-    let filter = signal(selected);
-    let days = computed(day_index);
-    let timeline =
-        computed(move || days.with(|days| timeline::project(days, selected, focus.get())));
+    let focus = signal(day);
+    let records = computed(move || {
+        ConfirmedRecords::capture(|kind| filter.kinds().contains(&kind))
+            .on(focus.get(), &clock::zone())
+    });
+    let timeline = computed(move || records.with(timeline::project));
     nsh_base::nav_page()
         .title(|| s().records)
         .header_visible(false)
@@ -50,8 +40,7 @@ pub fn records_day_page(
                 .child(top_bar(|| s().records.into(), crate::shell::nav::pop, None))
                 .child(view().px(px(space::GUTTER)).py_2().child(focus_bar(
                     focus,
-                    filter,
-                    days,
+                    records,
                     crate::shell::nav::all_records,
                 )))
                 .child(
@@ -75,31 +64,13 @@ pub fn records_day_page(
         )
 }
 
-/// Over a focused day: its short date, steps to the days matching `filter`
-/// before and after it, and All days back to the whole list.
 fn focus_bar(
-    focus: Signal<Option<Day>>,
-    filter: Signal<Filter>,
-    days: Memo<Vec<DayRecords>>,
+    focus: Signal<Day>,
+    records: Memo<DayRecords>,
     all_days: impl Fn() + 'static,
 ) -> impl IntoElement {
-    // A calendar selection need not have records. Step to the adjacent
-    // recorded day in the chosen filter relative to that date, not an
-    // implicit replacement of the date itself.
-    let step = move |earlier: bool| {
-        let day = focus.get()?;
-        let active_filter = filter.get();
-        days.with(|d| {
-            if earlier {
-                d.iter().find(|r| r.day < day && r.matches(active_filter))
-            } else {
-                d.iter()
-                    .rev()
-                    .find(|r| r.day > day && r.matches(active_filter))
-            }
-            .map(|record| record.day)
-        })
-    };
+    let previous = move || records.with(|r| r.previous);
+    let next = move || records.with(|r| r.next);
     view()
         .flex_row()
         .items_center()
@@ -107,15 +78,15 @@ fn focus_bar(
         .child(
             IconBtn::new(Icon::ChevronLeft, || s().previous_day.into())
                 .on_press(move || {
-                    if let Some(day) = untracked(|| step(true)) {
+                    if let Some(day) = untracked(previous) {
                         crate::ui::haptics::selection();
-                        focus.set(Some(day));
+                        focus.set(day);
                     }
                 })
-                .disabled(move || step(true).is_none()),
+                .disabled(move || previous().is_none()),
         )
         .child(
-            text(move || focus.get().map(|d| s().short_date(d)).unwrap_or_default())
+            text(move || s().short_date(focus.get()))
                 .typo(Type::Headline)
                 .text_color(color::ink())
                 .text_center()
@@ -125,12 +96,12 @@ fn focus_bar(
         .child(
             IconBtn::new(Icon::ChevronRight, || s().next_day.into())
                 .on_press(move || {
-                    if let Some(day) = untracked(|| step(false)) {
+                    if let Some(day) = untracked(next) {
                         crate::ui::haptics::selection();
-                        focus.set(Some(day));
+                        focus.set(day);
                     }
                 })
-                .disabled(move || step(false).is_none()),
+                .disabled(move || next().is_none()),
         )
         .child(
             Btn::tonal()
@@ -171,7 +142,6 @@ fn day_header(records: &DayHeader) -> impl IntoElement + use<> {
             crate::features::finance::ui::currency::format(*amount, *currency)
         ));
     }
-    // V5: each day heads its records with a glass band.
     crate::ui::material::card_face(view().px(px(space::GUTTER)).py_2())
         .test_id(&format!("records-day-{}", records.day))
         .gap_1()

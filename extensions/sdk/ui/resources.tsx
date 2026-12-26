@@ -13,7 +13,7 @@ import type { JSX, ListRef } from "nsh/types";
 import { tr } from "../copy";
 import type { InfiniteQueryResource, QueryResource } from "../queries";
 import { Action } from "./actions";
-import { Footnote, glassStyle, Note } from "./layout";
+import { Footnote, Note } from "./layout";
 import { palette } from "./primitives";
 
 /** Delay only the visual hint, never the read, disabled state or result. */
@@ -130,7 +130,7 @@ export function TabPlaceholder(props: { list?: boolean }) {
         marginHorizontal: -8,
         paddingHorizontal: 16,
         borderRadius: p().cardRadius,
-        ...glassStyle(p(), "content"),
+        ...p().glass.content,
       }}
     >
       <Loading />

@@ -35,7 +35,7 @@ pub(super) fn seed_subscription_scopes() {
         account::{Account, defaults},
         journal::{self, Entry, Source},
     };
-    if untracked(finance::transactions).is_empty() {
+    if untracked(finance::transactions_snapshot).is_empty() {
         let today = clock::today().0;
         let due = today.checked_add(jiff::Span::new().days(2)).unwrap();
         for (payee, account, minor, offset) in [
@@ -88,7 +88,7 @@ pub(super) fn seed_rules() {
         account::{Account, defaults},
         journal::{self, Entry, Source},
     };
-    if !untracked(finance::transactions).is_empty() {
+    if !untracked(finance::transactions_snapshot).is_empty() {
         return;
     }
     let own = Account::parse("资产:Wallet").unwrap();
@@ -109,7 +109,7 @@ pub(super) fn seed_rules() {
 
 pub(super) fn seed_investments(with_bars: bool) {
     use navi_finance::holdings::{Kind, Quote, Security, Trade};
-    if !finance::holdings().securities.is_empty() {
+    if !finance::holdings_snapshot().securities.is_empty() {
         return;
     }
     let security = Security::new("demo-index", "沪深300ETF").unwrap();

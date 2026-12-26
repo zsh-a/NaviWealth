@@ -76,9 +76,9 @@ pub(crate) fn today_action(target: TodayAction) -> Result<(), String> {
             nav::select(nav::Tab::Records);
             nav::retap(nav::Tab::Records);
         }
-        TodayAction::DayRecords => nav::open_records_day(day, nav::RecordsFocus::All),
+        TodayAction::DayRecords => nav::open_records_day(day, nav::RecordFocus::All),
         TodayAction::Spending => {
-            nav::open_records_day(day, nav::RecordsFocus::Transactions);
+            nav::open_records_day(day, nav::RecordFocus::Transaction);
         }
         TodayAction::CalorieGoal => {
             crate::shell::presentation::present(crate::shell::presentation::Task::Goal)

@@ -14,7 +14,7 @@ test("Bundled CCB statement review", async () => {
       network: {},
       host: { params: { testMode: true } },
     });
-    const snap = (name: string) => app.screenshot(`.nsh/v5-ccb-${colorScheme}-${name}.png`);
+    const snap = (name: string) => app.screenshot(`.nsh/ccb-${colorScheme}-${name}.png`);
     await app.waitFor("text:/.*CCB debit card statement.*/");
     await snap("review");
     await app.press("label:Map 建设银行储蓄卡(0457)");

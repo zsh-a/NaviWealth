@@ -91,13 +91,6 @@ pub fn has_any_data() -> bool {
     snapshot().values().any(|row| !row.is_empty())
 }
 
-pub fn all() -> Vec<(Day, WearableDay)> {
-    snapshot()
-        .iter()
-        .map(|(&day, row)| (day, row.clone()))
-        .collect()
-}
-
 pub fn between(from: Day, to: Day) -> Vec<(Day, WearableDay)> {
     between_source(None, from, to)
 }

@@ -5,10 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::features::{
     extensions::extension_proposal::ExtensionReceipt,
-    review::{
-        reading as review_reading,
-        reading::{Reading, Segment},
-    },
+    review::reading::response::{self, Reading, Segment},
 };
 use navi_health::meal::Day;
 
@@ -81,7 +78,7 @@ impl EventReviewReceipt {
             return None;
         }
         let ids: Vec<&str> = self.snapshot.facts.iter().map(|f| f.id.as_str()).collect();
-        let reading = review_reading::parse(&self.response, &ids).ok()?;
+        let reading = response::parse(&self.response, &ids).ok()?;
         // A reading must actually cite the selected event, not only give general advice.
         reading
             .cited()

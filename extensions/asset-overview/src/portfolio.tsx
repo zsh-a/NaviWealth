@@ -7,7 +7,6 @@ import {
   DesignIcon,
   DesignText,
   FocusBand,
-  glassStyle,
   Hairline,
   palette,
   pressed,
@@ -217,7 +216,7 @@ export function PortfolioPage(
   const settle = reflowOnChange(() => `${hidden()}:${data().quote_refresh}`);
   return (
     <View ref={settle} testID="native-assets-overview" style={{ gap: 12 }}>
-      <If when={emptyPortfolio(data()) && !data().watchlist?.length}>
+      <If when={emptyPortfolio(data()) && !data().watchlist.length}>
         <GettingStarted />
       </If>
       <If when={!emptyPortfolio(data())}>
@@ -240,7 +239,7 @@ export function PortfolioPage(
             period={props.period}
             changePeriod={props.changePeriod}
             canHistory={props.canHistory}
-            canComplete={props.canComplete}
+            canReadFullHistory={props.canReadFullHistory}
             historyLoading={props.historyLoading}
             historyError={props.historyError}
             historyRetry={props.historyRetry}
@@ -281,7 +280,7 @@ export function PortfolioPage(
               paddingVertical: 5,
               marginHorizontal: -p().gutter,
               paddingHorizontal: p().gutter,
-              ...glassStyle(p(), "pinned"),
+              ...p().glass.pinned,
             }}
           >
             <Choice
@@ -358,9 +357,7 @@ export function PortfolioPage(
             </If>
           </Group>
         </If>
-        <If
-          when={show("watch") && (!emptyPortfolio(data()) || (data().watchlist?.length ?? 0) > 0)}
-        >
+        <If when={show("watch") && (!emptyPortfolio(data()) || data().watchlist.length > 0)}>
           <Watchlist data={data()} />
         </If>
         <If when={show("debts") && data().debts.total > 0}>

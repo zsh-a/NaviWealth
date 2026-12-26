@@ -15,9 +15,6 @@ pub enum Currency {
 }
 impl Currency {
     pub const ALL: [Self; 3] = [Self::CNY, Self::HKD, Self::USD];
-    pub fn as_str(self) -> &'static str {
-        self.code()
-    }
     pub fn code(self) -> &'static str {
         match self {
             Self::CNY => "CNY",

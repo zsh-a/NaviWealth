@@ -12,7 +12,7 @@ use crate::{
         finance::{catalog, history, ledger as finance, market, valuation},
         health::{body_metrics, meals, wearable, weights},
         import::statement_import,
-        review::{notes, review_reading},
+        review::{notes, reading},
         settings::preferences as settings,
     },
     infrastructure::clock,
@@ -109,7 +109,7 @@ source_observers! {
     },
     EVENTS => events::observe_records,
     NOTES => notes::observe_changes,
-    READING => review_reading::observe_changes,
+    READING => reading::observe_changes,
     MODEL => selected!(|| settings::ready_account().is_some()),
     PRICE_JOBS => history::observe_price_jobs,
     // Namespace clocks are read by stamp(), outside the shared domain memo.
