@@ -247,6 +247,9 @@ fn dense_day_scrolls_continuously_into_older_history_and_opens_exact_record() ->
     action(&mut app, "toggle-filters")?;
     assert!(!app.shows("id:extension-action-period-30"));
     action(&mut app, "toggle-record-period")?;
+    app.wait_for("id:extension-action-period-month")?;
+    assert!(!app.shows("id:extension-action-period-30"));
+    action(&mut app, "period-custom")?;
     action(&mut app, "period-30")?;
     action(&mut app, "apply-filters")?;
     action(&mut app, "toggle-filters")?;

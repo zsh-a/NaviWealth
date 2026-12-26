@@ -691,6 +691,7 @@ fn records_provider_calendar_focus_body_and_pinned_drafts_use_native_utilities()
     app.wait_for("id:native-records-overview")?;
     app.press_ready("id:extension-action-toggle-filters")?;
     app.press_ready("id:extension-action-toggle-record-period")?;
+    app.press_ready("id:extension-action-period-custom")?;
     app.wait_for("id:extension-action-period-30")?;
     app.press_ready("id:extension-action-close-filter-panel")?;
     app.wait_for_gone("id:filter-panel", GONE)?;
