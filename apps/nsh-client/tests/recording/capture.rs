@@ -710,9 +710,12 @@ fn an_image_that_cannot_be_kept_is_not_attached_or_sent() -> Result<(), String> 
 }
 
 #[test]
-fn review_controls_fit_width_and_large_text() -> Result<(), String> {
+fn meal_review_and_controls_fit_width_and_large_text() -> Result<(), String> {
     use nsh_core::{Points, Size};
-    let model = Provider::new(vec![propose(vec![meal_record()])]);
+    let mut meal = meal_record();
+    let name = "手工番茄牛肉汤面（大份，加一份青菜和一颗溏心蛋）";
+    meal["meal"]["foods"][0]["name"] = json!(name);
+    let model = Provider::new(vec![propose(vec![meal])]);
     let (mut app, _) = start(model.account(), None);
     app.press_ready("label:Personal Agent")?;
     send(&mut app, "A bowl of noodles")?;
@@ -722,9 +725,24 @@ fn review_controls_fit_width_and_large_text() -> Result<(), String> {
         nsh_core::platform::ColorScheme::Dark,
     ] {
         app.set_environment("theme", |e| e.color_scheme = theme)?;
-        for (width, scale) in [(390.0, 1.0), (320.0, 1.0), (390.0, 1.35)] {
+        for (width, scale) in [(390.0, 1.0), (320.0, 1.0), (390.0, 1.35), (320.0, 1.3)] {
             app.set_viewport(Size::new(Points(width), Points(844.0)))?;
             app.set_environment("text", |e| e.font_scale = scale)?;
+            let screen = app.screen();
+            let food = screen.layout(&format!("text:{name}"))?.unwrap().bounds;
+            let portion = screen.layout("text:480 g · 442 kcal")?.unwrap().bounds;
+            assert!(
+                portion.origin.y >= food.origin.y + food.size.height,
+                "the portion should move below the long name: {food:?}, {portion:?}"
+            );
+            let sodium = screen.layout("text:/^Sodium .* mg$/")?.unwrap().bounds;
+            for value in [portion, sodium] {
+                assert!(
+                    value.size.height.0 <= 23.0 * scale
+                        && value.origin.x.0 + value.size.width.0 <= width,
+                    "the full value and unit should fit on one line: {value:?}"
+                );
+            }
             app.press_ready("id:draft-options")?;
             for label in ["Edit in chat", "Confirm and save", "Discard draft"] {
                 let nodes = app.screen().layout_nodes();

@@ -440,37 +440,27 @@ impl Strings {
         }
     }
 
-    /// The fibre, sugars, sodium and saturated fat a food or meal holds,
-    /// for the review pages. `complete` is false when some of the foods
-    /// keep no extra values, so the sum is partial.
+    /// Keep each nutrient with its amount and unit when a summary wraps.
+    pub fn extra_readings(&self, extra: &ExtraNutrients) -> [String; 4] {
+        [
+            (self.fiber, extra.fiber, self.grams_unit),
+            (self.sugars, extra.sugars, self.grams_unit),
+            (self.sodium, extra.sodium * 1000.0, self.mg_unit),
+            (self.sat_fat, extra.sat_fat, self.grams_unit),
+        ]
+        .map(|(label, amount, unit)| format!("{label} {} {unit}", format::grams(amount)))
+    }
+
     pub fn extras_line(&self, extra: &ExtraNutrients, complete: bool) -> String {
-        let partial: &str = if complete {
-            ""
-        } else if self.zh() {
-            "（部分记录）"
-        } else {
-            " (partial)"
-        };
-        let mg = extra.sodium.max(0.0) * 1000.0;
-        if self.zh() {
-            format!(
-                "膳食纤维 {} 克 · 糖 {} 克 · 钠 {} 毫克 · 饱和脂肪 {} 克{}",
-                format::grams(extra.fiber),
-                format::grams(extra.sugars),
-                format::grams(mg),
-                format::grams(extra.sat_fat),
-                partial
-            )
-        } else {
-            format!(
-                "Fiber {} g · Sugars {} g · Sodium {} mg · Sat. fat {} g{}",
-                format::grams(extra.fiber),
-                format::grams(extra.sugars),
-                format::grams(mg),
-                format::grams(extra.sat_fat),
-                partial
-            )
+        let mut line = self.extra_readings(extra).join(" · ");
+        if !complete {
+            line.push_str(if self.zh() {
+                "（部分记录）"
+            } else {
+                " (partial)"
+            });
         }
+        line
     }
 
     pub fn model_verified(&self, seconds: f64) -> String {

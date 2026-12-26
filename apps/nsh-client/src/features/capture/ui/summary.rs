@@ -724,20 +724,58 @@ fn remove_row(
 pub(super) fn line(label: impl IntoReactive<SharedString>, value: String, missing: bool) -> View {
     view()
         .flex_row()
-        .gap_3()
-        .items_start()
-        .child(text(label).typo(Type::Subhead).text_color(color::muted()))
+        .flex_wrap()
+        .items_baseline()
+        .justify_between()
+        .gap_x(px(12.0))
+        .gap_y(px(2.0))
+        .child(
+            text(label)
+                .max_w_full()
+                .typo(Type::Subhead)
+                .text_color(color::muted()),
+        )
         .child(
             text(value)
+                .max_w_full()
                 .typo(Type::Body)
+                .tabular_nums()
                 .text_color(if missing {
                     color::caution()
                 } else {
                     color::ink()
-                })
-                .flex_1()
-                .text_right(),
+                }),
         )
+}
+
+fn meal_extras(extra: &navi_health::nutrition::ExtraNutrients, complete: bool) -> View {
+    let [fiber, sugars, sodium, sat_fat] = s().extra_readings(extra);
+    view()
+        .flex_row()
+        .flex_wrap()
+        .gap_x(px(8.0))
+        .gap_y(px(2.0))
+        .child((!complete).then(|| {
+            text(crate::i18n::catalog::copy(
+                "These totals cover only some foods",
+                "以下各项仅统计部分食物",
+            ))
+            .w_full()
+            .typo(Type::Subhead)
+            .text_color(color::muted())
+        }))
+        .children([[fiber, sugars], [sodium, sat_fat]].map(|column| {
+            view()
+                .max_w_full()
+                .flex_grow(1.0)
+                .gap(px(2.0))
+                .children(column.map(|reading| {
+                    text(reading)
+                        .typo(Type::Subhead)
+                        .tabular_nums()
+                        .text_color(color::muted())
+                }))
+        }))
 }
 
 fn account(account: &Option<Account>) -> String {
@@ -1153,16 +1191,11 @@ fn record_view(
                     choosing,
                     editable,
                 ))
-                .child((total.extra.is_some()).then(|| {
-                    let extra = total.extra.unwrap_or_default();
-                    let complete = estimate
-                        .foods
-                        .iter()
-                        .all(|food| food.per_100g.extra.is_some());
-                    text(s().extras_line(&extra, complete))
-                        .typo(Type::Subhead)
-                        .tabular_nums()
-                        .text_color(color::muted())
+                .child(total.extra.map(|extra| {
+                    meal_extras(
+                        &extra,
+                        navi_health::nutrition::extras_complete(&estimate.foods),
+                    )
                 }))
                 .children(estimate.foods.iter().filter(|_| !same_name).map(|food| {
                     let grams = format!("{} g", format::grams(food.grams));
