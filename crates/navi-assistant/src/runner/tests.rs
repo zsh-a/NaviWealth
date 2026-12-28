@@ -371,7 +371,10 @@ fn interrupted_history_repair_retains_tool_identity_and_rejects_orphan_results()
         Content::ToolCall(call) => call.id.clone(),
         _ => unreachable!(),
     };
-    let decoded = history::decode(history::encode(&[message.into()])).unwrap();
+    let closed = crate::close_interrupted_calls(&history::encode(&[message.into()])).unwrap();
+    assert_eq!(closed.len(), 2);
+    assert_eq!(crate::close_interrupted_calls(&closed).unwrap(), closed);
+    let decoded = history::decode(closed).unwrap();
     assert_eq!(decoded.len(), 2);
     let AgentMessage::ToolResult(result) = &decoded[1] else {
         panic!("missing result")

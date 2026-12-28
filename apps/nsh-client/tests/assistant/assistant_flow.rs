@@ -522,6 +522,43 @@ fn browse_all_records_without_a_keyword_and_continue_older_windows() -> Result<(
 }
 
 #[test]
+fn receipt_discovery_keeps_actions_and_evidence_in_both_app_scopes() -> Result<(), String> {
+    let mut lookup = json!({"task":"Check a race entry", "related":{
+        "kind":"receipt","merchant":"Demo","amount":"12.00","currency":"CNY"
+    }});
+    let first = lookup.clone();
+    lookup["scope"] = json!("app");
+    lookup["query"] = json!("budget");
+    let provider = Provider::new(vec![
+        Reply::Batch(vec![
+            ("first", "find_actions", first),
+            ("second", "find_actions", lookup),
+        ]),
+        Reply::Text("Checked both lookups."),
+    ]);
+    let (mut app, _) = start(provider.account(), None);
+    app.press_ready("label:Personal Agent")?;
+    send(&mut app, "Check this receipt.")?;
+    app.wait_for("Checked both lookups.")?;
+    app.wait_for_gone("text:Stop", GONE)?;
+    let requests = provider.requests();
+    let replies = requests[1]["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|m| m["role"] == "tool")
+        .collect::<Vec<_>>();
+    assert_eq!(replies.len(), 2);
+    for (reply, id) in replies.iter().zip(["first", "second"]) {
+        assert_eq!(reply["tool_call_id"], id);
+        let page: Value = serde_json::from_str(reply["content"].as_str().unwrap()).unwrap();
+        assert!(!page["actions"].as_array().unwrap().is_empty());
+        assert_eq!(page["related_records"]["purchases"], json!([]));
+    }
+    Ok(())
+}
+
+#[test]
 fn aggregate_tools_continue_the_real_provider_loop_and_preserve_missing_data() -> Result<(), String>
 {
     let provider = Provider::new(vec![

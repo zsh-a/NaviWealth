@@ -29,6 +29,11 @@ pub fn validate_history(values: &[Value]) -> Result<(), String> {
     history::decode(values.to_vec()).map(|_| ())
 }
 
+/// Seal a host-side interruption when the worker cannot deliver a final checkpoint.
+pub fn close_interrupted_calls(values: &[Value]) -> Result<Vec<Value>, String> {
+    history::decode(values.to_vec()).map(|messages| history::encode(&messages))
+}
+
 /// The three wire protocols available to an owner-configured model account.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

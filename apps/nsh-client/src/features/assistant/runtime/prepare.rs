@@ -223,12 +223,17 @@ pub(super) fn persist(
     session: &Session,
     run: &RunStart,
     answering: Option<&str>,
-) -> Result<(), String> {
+) -> Result<(), (&'static str, String)> {
+    // Keep the diagnostic stage separate from the private database error.
+    let mut stage = "assistant.storage";
     local(|c| {
         let tx = c.unchecked_transaction().map_err(|_| "assistant_storage")?;
+        stage = "assistant.save_session";
         store::save_session(&tx, session)?;
+        stage = "assistant.start_run";
         store::start_run(&tx, run)?;
         if let Some(source) = answering {
+            stage = "assistant.resolve";
             store::resolve_artifact(
                 &tx,
                 &session.id,
@@ -237,9 +242,11 @@ pub(super) fn persist(
                 session.updated_at_ms,
             )?;
         }
+        stage = "assistant.storage";
         if session.status == Status::Failed {
             store::finish_run(&tx, &run.run_id, RunStatus::Failed, session.updated_at_ms)?;
         }
         tx.commit().map_err(|_| "assistant_storage".into())
     })
+    .map_err(|error| (stage, error))
 }

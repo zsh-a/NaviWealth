@@ -2,7 +2,13 @@
 
 Open **Settings → Diagnostics & logs**, or **View capture diagnostics** from receipt settings. Filter by module, severity and time. Open an event to follow its trace or paste the copied trace ID. The recent list shows up to 200 events per query.
 
-For an intermittent issue, enable detailed recording for the relevant module, reproduce it and refresh. Detailed recording lasts 15 minutes. **Export report** shares all retained events as JSONL. Clearing logs does not change the ledger or pending receipts.
+For an intermittent issue, enable detailed recording for the relevant module, reproduce it and refresh. Detailed recording lasts 15 minutes. **Export report** above the filters shares all retained events as JSONL. Clearing logs does not change the ledger or pending receipts.
+
+## Follow a stalled conversation
+
+Select **Personal Agent** and enable detailed recording. In one trace, `assistant.tool` brackets the native call. For a host tool, `assistant.dispatch` starts when the host receives it and succeeds when it sends the reply, even if the tool returned an error. Discovery marks entry into catalog lookup, related records, skills, memory and goals as applicable. A missing end event alone does not prove a hang: detailed recording can expire.
+
+Standard recording keeps `assistant.tool_timeout` and distinguishes a failed conversation save (`assistant.save_session`), attempt registration (`assistant.start_run`) and answer resolution (`assistant.resolve`). These codes do not contain tool arguments or database error text.
 
 ## Follow a payment
 

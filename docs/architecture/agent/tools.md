@@ -139,7 +139,7 @@ The card shows the foods and portions. Choose the meal slot before confirming. U
 
 ## Open an app workflow from chat
 
-Ask “Rename my Bank account to Payroll” or “Open the backup settings”. The Agent uses `find_actions` to search the [local catalog](../../../apps/nsh-client/src/app/actions.rs) by English or Chinese keyword. Omit the query to list the catalog. A miss shows the full list. Use `read_records` for exact record, account and holding identifiers, or `inspect_extensions` for installed packages.
+Ask “Rename my Bank account to Payroll” or “Open the backup settings”. The Agent uses `find_actions` to search the [local catalog](../../../apps/nsh-client/src/app/actions.rs) by English or Chinese keyword. With no scope or with `"scope":"app"`, the result contains an `actions` list alongside any `related_records` and other task evidence. Omit the query to list the catalog. A miss shows the full list. Use `read_records` for exact record, account and holding identifiers, or `inspect_extensions` for installed packages.
 
 For a pending capture, use `draft.review` or `draft.discard` with `kind: "draft"`, `id` from `pending_record_drafts.capture_id` and `day` from `created_day`. A draft’s creation day can differ from the date of the purchase or meal. Discard still requires the native confirmation.
 

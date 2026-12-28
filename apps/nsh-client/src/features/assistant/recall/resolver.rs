@@ -84,13 +84,18 @@ impl Resolver {
         session: &str,
         args: &Value,
         tools: &[navi_assistant::ToolSpec],
+        diagnostics: &Operation,
         generation: u64,
         cancel: &CancellationToken,
     ) -> Result<Value, String> {
         let mut filters = args.clone();
         let task = filters.as_object_mut().and_then(|o| o.remove("task"));
         let related = filters.as_object_mut().and_then(|o| o.remove("related"));
-        let mut page = assistant_tools::discover(&filters, tools)?;
+        diagnostics.stage("started", "assistant.catalog");
+        // Every scope has named results alongside optional task evidence.
+        let Value::Object(mut page) = assistant_tools::discover(&filters, tools)? else {
+            return Err("assistant_tool".into());
+        };
         let mut query = match task {
             Some(task) => task
                 .as_str()
@@ -110,12 +115,13 @@ impl Resolver {
             if !tools.iter().any(|t| t.name == "read_records") {
                 return Err("unknown_tool".into());
             }
+            diagnostics.stage("started", "assistant.related");
             let (records, source, topic) = assistant_tools::related::lookup(request)?;
-            page["related_records"] = records;
+            page.insert("related_records".into(), records);
             if let ContextSource::Records(kind, _) = &source
                 && tools.iter().any(|t| t.name == "query_metrics")
             {
-                page["related_metrics"] = json!(kind.metrics());
+                page.insert("related_metrics".into(), json!(kind.metrics()));
             }
             sources.push(source);
             query.push(' ');
@@ -128,7 +134,7 @@ impl Resolver {
                     Some("propose_record" | "revise_record")
                 ))
         {
-            return Ok(page);
+            return Ok(Value::Object(page));
         }
         // Only owner inputs and validated tool filters may steer retrieval.
         // Never turn a ledger note or a tool response into a search instruction.
@@ -143,7 +149,7 @@ impl Resolver {
         }
         let mut query = query.trim().to_owned();
         if !valid_query(&query) {
-            return Ok(page);
+            return Ok(Value::Object(page));
         }
         let (_, workspace) = studio::run_workspace(session)?;
         if !workspace.skills.is_empty() {
@@ -153,6 +159,7 @@ impl Resolver {
                 .map(|s| format!("{} {}", s.current.title, s.current.prompt))
                 .collect();
             let topic = query.clone();
+            diagnostics.stage("started", "assistant.skills");
             let hits = blocking(move || observations(&topic, &labels))
                 .await
                 .map_err(|_| "assistant_memory_model")??;
@@ -170,7 +177,7 @@ impl Resolver {
                     query.push_str(title);
                 }
                 if !self.skills.contains(&skill.revision()) {
-                    page["related_skill"] = json!({"title":title,"prompt":skill.current.prompt,"version":skill.version,"id":skill.id});
+                    page.insert("related_skill".into(), json!({"title":title,"prompt":skill.current.prompt,"version":skill.version,"id":skill.id}));
                     sources.push(ContextSource::Skill(studio::skills::Run {
                         title: title.clone(),
                         source: Some(skill.revision()),
@@ -180,9 +187,11 @@ impl Resolver {
             }
         }
         if self.memory && !workspace.pause_memory && memory_count() > 0 {
-            page["related_memories"] = self
+            diagnostics.stage("started", "assistant.memory");
+            let memories = self
                 .search(session, Lookup::Task(query), generation, cancel)
                 .await?;
+            page.insert("related_memories".into(), memories);
         }
         // Read only active targets that match the structured task. Never
         // attach a private progress report merely for a catalog lookup.
@@ -192,6 +201,7 @@ impl Resolver {
                 _ => None,
             })
         {
+            diagnostics.stage("started", "assistant.goals");
             let mut targets = Vec::new();
             let mut windows = crate::features::metrics::Windows::default();
             let mut goals = crate::features::goals::all()?;
@@ -220,7 +230,7 @@ impl Resolver {
                 }
             }
             if !targets.is_empty() {
-                page["related_goals"] = json!(targets);
+                page.insert("related_goals".into(), json!(targets));
             }
         }
         for source in &sources {
@@ -232,7 +242,7 @@ impl Resolver {
         }
         self.record(session, sources);
         self.needs_task = false;
-        Ok(page)
+        Ok(Value::Object(page))
     }
 
     pub fn record(&self, session: &str, sources: impl IntoIterator<Item = ContextSource>) {

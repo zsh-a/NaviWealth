@@ -203,6 +203,16 @@ fn outcome_label(outcome: &str) -> String {
 pub(super) fn reason_label(reason: &str) -> String {
     label(
         &[
+            ("assistant.tool_timeout", "Tool timed out", "工具执行超时"),
+            ("assistant.dispatch", "Local tool dispatch", "本地工具调度"),
+            ("assistant.catalog", "Action catalog", "操作目录"),
+            ("assistant.related", "Related records", "关联记录"),
+            ("assistant.skills", "Skill matching", "技能匹配"),
+            ("assistant.memory", "Memory search", "记忆检索"),
+            ("assistant.goals", "Related goals", "关联目标"),
+            ("assistant.save_session", "Save conversation", "保存对话"),
+            ("assistant.start_run", "Register attempt", "登记任务"),
+            ("assistant.resolve", "Save answer", "保存回答"),
             ("auto_record", "Recorded automatically", "已自动入账"),
             ("manual_record", "Recorded after review", "核对后入账"),
             (
@@ -651,6 +661,15 @@ pub fn page(initial: Option<&str>) -> NavPage {
             .child(when(move || message.get().is_some(), move || text(move || message.get().unwrap_or_default()).typo(Type::Subhead).text_color(color::muted())))
             .child(when(available, move || {
                 settings_kit::groups()
+                    .child(Btn::secondary().icon(Icon::Send).label(|| copy("Export report", "导出报告").into())
+                        .disabled(move || busy.get()).on_press(move || {
+                            busy.set(true);
+                            spawn(async move {
+                                let result = diagnostics::export().await;
+                                message.set(match result { Ok(true) => Some(copy("Report shared", "诊断报告已分享").into()), Ok(false) => None, Err(()) => Some(copy("Could not export report", "导出诊断报告失败").into()) });
+                                busy.set(false);
+                            });
+                        }))
                     .child(when(move||module.get().is_empty(),move||{
                         let mut rows=view();
                         for (i,(title,key)) in [
@@ -715,15 +734,6 @@ pub fn page(initial: Option<&str>) -> NavPage {
                         }).typo(Type::Caption).text_color(color::muted()))))
                     .child(settings_kit::section(|| copy("Log management", "日志管理"),
                         view().gap_2()
-                            .child(Btn::secondary().icon(Icon::Send).label(|| copy("Export report", "导出报告").into())
-                                .disabled(move || busy.get()).on_press(move || {
-                                    busy.set(true);
-                                    spawn(async move {
-                                        let result = diagnostics::export().await;
-                                        message.set(match result { Ok(true) => Some(copy("Report shared", "诊断报告已分享").into()), Ok(false) => None, Err(()) => Some(copy("Could not export report", "导出诊断报告失败").into()) });
-                                        busy.set(false);
-                                    });
-                                }))
                             .child(Btn::ghost().icon(Icon::Trash).label(|| copy("Clear logs", "清除日志").into())
                                 .disabled(move || busy.get()).on_press(move || {
                                     spawn(async move {

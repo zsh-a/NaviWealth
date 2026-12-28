@@ -40,6 +40,8 @@ bounded provider stream driver.
 tool-call and reasoning identities. Persist it on the host. Restoring history
 does not execute anything; a new submitted turn is required. Interrupted calls
 receive error results indicating an unknown outcome, rather than being replayed.
+If the host stops waiting before the worker returns, use `close_interrupted_calls`
+on the last checkpoint before saving the interrupted turn.
 The host must still make proposed mutations idempotent and confirm them before
 writing business data; persisted conversation is not an exactly-once transaction.
 

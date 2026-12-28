@@ -14,13 +14,6 @@ enum WorkerEvent {
     },
     Finished(Result<RunResult, String>, Option<store::RunMetrics>),
 }
-struct CancelOnDrop(CancellationToken);
-impl Drop for CancelOnDrop {
-    fn drop(&mut self) {
-        self.0.cancel();
-    }
-}
-
 pub fn send(text: String, selection: context::Selection) -> Result<(), String> {
     send_turn(text, false, selection.submitted(), None)
 }
@@ -128,7 +121,7 @@ fn send_turn(
         Status::Failed
     };
     session.model_target = Some(fingerprint.clone());
-    session.updated_at_ms = clock::now_ms();
+    session.updated_at_ms = session.updated_at_ms.max(clock::now_ms());
     let session_id = session.id.clone();
     let activity_message = session
         .messages
@@ -155,8 +148,8 @@ fn send_turn(
         parent_task: attempt.parent_task,
     };
     let diagnostics = Operation::start("assistant", "assistant.run");
-    if let Err(error) = prepare::persist(&session, &run, answering.as_deref()) {
-        diagnostics.finish_as("failed", "assistant.storage");
+    if let Err((stage, error)) = prepare::persist(&session, &run, answering.as_deref()) {
+        diagnostics.finish_as("failed", stage);
         return Err(error);
     }
     let Some(runtime) = runtime else {
@@ -237,6 +230,32 @@ mod stream;
 mod worker;
 use dispatch::Dispatch;
 
+type Completion = (Result<RunResult, String>, Option<store::RunMetrics>);
+type Deadline = futures::future::LocalBoxFuture<'static, ()>;
+
+enum Interruption {
+    Stopped,
+    ToolTimeout,
+    Disconnected,
+}
+
+/// Neither stopping nor expiring a tool depends on the awaited work waking up.
+async fn wait<T>(
+    cancel: &CancellationToken,
+    deadline: &mut Deadline,
+    work: impl Future<Output = T>,
+) -> Result<T, Interruption> {
+    tokio::select! {
+        biased;
+        _ = cancel.cancelled() => Err(Interruption::Stopped),
+        _ = deadline => {
+            cancel.cancel();
+            Err(Interruption::ToolTimeout)
+        },
+        result = work => Ok(result),
+    }
+}
+
 async fn drive(
     session_id: String,
     activity_message: String,
@@ -250,9 +269,10 @@ async fn drive(
     ),
     model_identity: (String, String),
 ) {
-    let _guard = CancelOnDrop(cancel.clone());
+    let _guard = cancel.drop_guard_ref();
     let mut dispatch = Dispatch {
         resolver,
+        diagnostics: &diagnostics,
         segment: &session_id,
         generation,
         cancel: &cancel,
@@ -269,25 +289,21 @@ async fn drive(
     let mut storage_failure = false;
     let mut summary_notified = false;
     let mut trim_notified = false;
-    while let Some(event) = rx.next().await {
+    // Pi emits strictly sequential start/end pairs. Keep one deadline across
+    // validation, host dispatch and the worker's acknowledgement.
+    let mut deadline: Deadline = Box::pin(std::future::pending());
+    let outcome = loop {
+        let event = match wait(&cancel, &mut deadline, rx.next()).await {
+            Ok(Some(event)) => event,
+            Ok(None) => break Err(Interruption::Disconnected),
+            Err(reason) => break Err(reason),
+        };
         if !state().with_untracked(|s| s.is_running(&session_id, generation)) {
-            break;
-        }
-        // A stopped run may have queued many tiny display deltas. Drain them
-        // without rebuilding the UI; retain checkpoints and tool cancellation
-        // replies so durable history still closes cleanly.
-        if cancel.is_cancelled()
-            && matches!(
-                &event,
-                WorkerEvent::Preview(_)
-                    | WorkerEvent::Model(Event::Agent(_) | Event::ContextTrimmed { .. })
-            )
-        {
-            continue;
+            break Err(Interruption::Disconnected);
         }
         match event {
             WorkerEvent::Steering(reply) => {
-                let text = if cancel.is_cancelled() || reply.is_canceled() {
+                let text = if reply.is_canceled() {
                     None
                 } else {
                     match queue::pull() {
@@ -305,20 +321,15 @@ async fn drive(
                 let _ = reply.send(text);
             }
             WorkerEvent::Model(Event::SummaryStarted) => {
-                if !cancel.is_cancelled() {
-                    diagnostics.stage("started", "assistant.summary");
-                    state().update(|s| {
-                        s.activity = copy("Summarizing earlier conversation…", "正在整理早期对话…")
-                    });
-                }
+                diagnostics.stage("started", "assistant.summary");
+                state().update(|s| {
+                    s.activity = copy("Summarizing earlier conversation…", "正在整理早期对话…")
+                });
             }
             WorkerEvent::Model(Event::EarlierSummaryUpdated {
                 segment_id,
                 summary,
             }) => {
-                if cancel.is_cancelled() {
-                    continue;
-                }
                 let result = local(|c| {
                     let mut archived = store::session(c, &segment_id)?.ok_or("session_missing")?;
                     if archived.model_target.as_ref() != Some(&model_identity.1) {
@@ -338,9 +349,6 @@ async fn drive(
                 }
             }
             WorkerEvent::Model(Event::SummaryUpdated { summary, history }) => {
-                if cancel.is_cancelled() {
-                    continue;
-                }
                 // The digest binds the summary to this exact native prefix.
                 // Keep both in one session update, including on recovery/backup.
                 mutate_session(&session_id, |s| {
@@ -375,11 +383,36 @@ async fn drive(
                 }
             }
             WorkerEvent::Tool { name, args, reply } => {
-                let result = dispatch.execute(&name, &args).await;
-                let _ = reply.send(result);
+                diagnostics.stage("started", "assistant.dispatch");
+                match wait(&cancel, &mut deadline, dispatch.execute(&name, &args)).await {
+                    Ok(result) => {
+                        let delivered = reply.send(result).is_ok();
+                        diagnostics.stage(
+                            if delivered { "success" } else { "cancelled" },
+                            "assistant.dispatch",
+                        );
+                    }
+                    Err(reason) => break Err(reason),
+                }
             }
             WorkerEvent::Preview(slot) => progress.preview(&session_id, &activity_message, slot),
             WorkerEvent::Model(Event::Agent(native)) => {
+                match native.as_ref() {
+                    AgentEvent::ToolExecutionStart {
+                        tool_name, args, ..
+                    } => {
+                        let (target, _) = assistant_tools::target(tool_name, args);
+                        let seconds = match assistant_tools::handler(target) {
+                            Handler::Extension => 300,
+                            _ => 45,
+                        };
+                        deadline = Box::pin(timer(std::time::Duration::from_secs(seconds)));
+                    }
+                    AgentEvent::ToolExecutionEnd { .. } => {
+                        deadline = Box::pin(std::future::pending())
+                    }
+                    _ => {}
+                }
                 progress.agent(&session_id, &activity_message, &diagnostics, *native)
             }
             WorkerEvent::Model(Event::ContextTrimmed { .. }) => {
@@ -414,25 +447,30 @@ async fn drive(
                     });
                 }
             }
-            WorkerEvent::Finished(result, metrics) => {
-                finish(
-                    &session_id,
-                    &activity_message,
-                    diagnostics,
-                    storage_failure,
-                    Some((result, metrics, cancel.is_cancelled())),
-                );
-                return;
+            WorkerEvent::Finished(result, metrics) => break Ok((result, metrics)),
+        }
+    };
+    if state().with_untracked(|s| s.is_running(&session_id, generation)) {
+        if outcome.is_err() {
+            // Keep completed results that were already queued, but never wait
+            // for another event or accept a new summary after stopping.
+            rx.close();
+            while let Ok(event) = rx.try_recv() {
+                match event {
+                    WorkerEvent::Model(Event::Checkpoint(history)) => {
+                        mutate_session(&session_id, |s| s.history = history);
+                    }
+                    WorkerEvent::Model(Event::SummaryUpdated { .. }) => break,
+                    _ => {}
+                }
             }
         }
-    }
-    if state().with_untracked(|s| s.is_running(&session_id, generation)) {
         finish(
             &session_id,
             &activity_message,
             diagnostics,
             storage_failure,
-            None,
+            outcome,
         );
     } else {
         diagnostics.finish_as("cancelled", "assistant.interrupted");
@@ -445,66 +483,69 @@ fn finish(
     session_id: &str,
     activity_message: &str,
     diagnostics: Operation,
-    storage_failure: bool,
-    event: Option<(Result<RunResult, String>, Option<store::RunMetrics>, bool)>,
+    mut storage_failure: bool,
+    exit: Result<Completion, Interruption>,
 ) {
-    let (terminal, failure) = if let Some((result, metrics, was_cancelled)) = event {
-        let failure = result.as_ref().err().cloned();
-        let source =
-            state().with_untracked(|s| s.active.as_ref().and_then(|a| a.fact_source.clone()));
-        mutate_session(session_id, |s| {
-            if let Some(attempt) = s.messages.iter_mut().find(|m| m.id == activity_message) {
-                attempt.metrics = metrics;
-                attempt.failure_note = if was_cancelled {
-                    Some(copy("Stopped", "已停止"))
-                } else {
-                    failure.as_deref().map(assistant_tools::error_text)
-                };
-            }
-            s.status = if was_cancelled {
-                Status::Interrupted
-            } else if result.is_err() {
-                Status::Failed
-            } else {
-                Status::Idle
-            };
-            if let Ok(mut result) = result {
-                result.text = studio::narrative(s, source.as_deref(), result.text);
-                s.history = result.history;
-                if !was_cancelled {
-                    s.context_summary = result.context_summary;
-                }
-                if !result.text.is_empty() {
-                    if let Some(last) = s
-                        .messages
-                        .last_mut()
-                        .filter(|m| m.role == Role::Assistant && m.capture_id.is_none())
-                    {
-                        last.text = result.text;
-                    } else {
-                        s.messages.push(Message {
-                            id: id(),
-                            role: Role::Assistant,
-                            text: result.text,
-                            created_at_ms: clock::now_ms(),
-                            ..Default::default()
-                        });
-                    }
-                }
-            }
-        });
-        let terminal = if was_cancelled {
-            RunStatus::Cancelled
-        } else if failure.is_some() {
-            RunStatus::Failed
-        } else {
-            RunStatus::Succeeded
-        };
-        (terminal, failure)
-    } else {
-        mutate_session(session_id, |s| s.status = Status::Interrupted);
-        (RunStatus::Interrupted, None)
+    let interrupted = exit.is_err();
+    let (terminal, failure, result, metrics) = match exit {
+        Ok((Ok(result), metrics)) => (RunStatus::Succeeded, None, Some(result), metrics),
+        Ok((Err(code), metrics)) => (RunStatus::Failed, Some(code), None, metrics),
+        Err(Interruption::ToolTimeout) => (
+            RunStatus::Failed,
+            Some("assistant_tool_timeout".into()),
+            None,
+            None,
+        ),
+        Err(Interruption::Stopped) => (RunStatus::Cancelled, None, None, None),
+        Err(Interruption::Disconnected) => (RunStatus::Interrupted, None, None, None),
     };
+    let source = state().with_untracked(|s| s.active.as_ref().and_then(|a| a.fact_source.clone()));
+    mutate_session(session_id, |s| {
+        if interrupted {
+            // No terminal checkpoint: close pending calls as unknown, never replay them.
+            match navi_assistant::close_interrupted_calls(&s.history) {
+                Ok(history) => {
+                    s.checkpoint(history, activity_message);
+                }
+                Err(_) => storage_failure = true,
+            }
+        }
+        if let Some(attempt) = s.messages.iter_mut().find(|m| m.id == activity_message) {
+            attempt.metrics = metrics;
+            attempt.failure_note = if terminal == RunStatus::Cancelled {
+                Some(copy("Stopped", "已停止"))
+            } else {
+                failure.as_deref().map(assistant_tools::error_text)
+            };
+        }
+        s.status = match terminal {
+            RunStatus::Succeeded => Status::Idle,
+            RunStatus::Failed => Status::Failed,
+            _ => Status::Interrupted,
+        };
+        if let Some(mut result) = result {
+            result.text = studio::narrative(s, source.as_deref(), result.text);
+            s.history = result.history;
+            s.context_summary = result.context_summary;
+            if !result.text.is_empty() {
+                if let Some(last) = s
+                    .messages
+                    .last_mut()
+                    .filter(|m| m.role == Role::Assistant && m.capture_id.is_none())
+                {
+                    last.text = result.text;
+                } else {
+                    s.messages.push(Message {
+                        id: id(),
+                        role: Role::Assistant,
+                        text: result.text,
+                        created_at_ms: clock::now_ms(),
+                        ..Default::default()
+                    });
+                }
+            }
+        }
+    });
     let saved = finish_active_run(session_id, activity_message, terminal);
     let persisted = saved.is_ok() && !storage_failure;
     if !persisted {
@@ -556,6 +597,7 @@ fn diagnostic_failure(code: &str) -> &'static str {
         | "assistant_tools_unsupported"
         | "assistant_image_unsupported"
         | "assistant_stream_incomplete" => "assistant.protocol",
+        "assistant_tool_timeout" => "assistant.tool_timeout",
         "assistant_timeout" => "assistant.timeout",
         "assistant_output_truncated" | "assistant_output_limit" => "assistant.output_limit",
         "assistant_step_limit" | "assistant_context_limit" | "assistant_history_limit" => {
@@ -587,4 +629,39 @@ pub fn stop_for_restore() {
         s.activity.clear();
     });
     conversation::clear_receipts();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use futures::{FutureExt, executor::block_on, future::pending};
+
+    #[test]
+    fn stop_wakes_an_unresponsive_host_tool_without_a_worker_reply() {
+        let cancel = CancellationToken::new();
+        let mut deadline: Deadline = Box::pin(pending());
+        let mut tool = Box::pin(wait(&cancel, &mut deadline, pending::<()>()));
+        assert!(tool.as_mut().now_or_never().is_none());
+        cancel.cancel();
+        assert!(matches!(
+            tool.now_or_never(),
+            Some(Err(Interruption::Stopped))
+        ));
+    }
+
+    #[test]
+    fn one_deadline_covers_dispatch_and_a_missing_tool_end() {
+        let cancel = CancellationToken::new();
+        let (expire, expired) = oneshot::channel();
+        let mut deadline: Deadline = Box::pin(expired.map(|_| ()));
+        assert!(block_on(wait(&cancel, &mut deadline, async {})).is_ok());
+        let mut ack = Box::pin(wait(&cancel, &mut deadline, pending::<()>()));
+        assert!(ack.as_mut().now_or_never().is_none());
+        expire.send(()).unwrap();
+        assert!(matches!(
+            ack.now_or_never(),
+            Some(Err(Interruption::ToolTimeout))
+        ));
+        assert!(cancel.is_cancelled());
+    }
 }

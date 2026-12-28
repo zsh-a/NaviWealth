@@ -50,9 +50,20 @@ fn diagnostics_page_reads_activity_and_opens_trace() -> Result<(), String> {
         seen.lock().unwrap().push(call.data().clone());
         call.resolve(json!({"events": events, "dropped": 0}));
     });
+    config.host.handle("diagnostics.export", |call| {
+        call.resolve(json!({"path":"relative-path-is-not-shareable"}));
+    });
     let mut app = Headless::start(config).unwrap();
     app.press_ready("label:Settings")?;
     app.press_ready("label:/^Diagnostics & logs/")?;
+    app.wait_for("Export report")?;
+    let export = app.screen().layout("text:Export report")?.unwrap();
+    assert!(
+        !export.hidden && !export.clipped,
+        "export requires scrolling"
+    );
+    app.press_ready("text:Export report")?;
+    app.wait_for("Could not export report")?;
     app.wait_for("Scan result")?;
     app.wait_for("Window too complex")?;
     app.press_ready("text:Detailed recording · 15 min")?;
