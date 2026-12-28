@@ -27,6 +27,8 @@ independent reading has its own alias. No profile setting is required.
 
 Chat scales the shared budget with the configured context window: 8–32 requests and up to ten minutes, including compaction. At the default 256K, the limit is 32 requests or ten minutes, whichever comes first. Ordinary calls allow up to 8,192 output tokens. One driver handles terminal events, usage, timeout, cancellation and response limits.
 
+The host starts one timer per sequential tool call, from the native start event through its end event. Built-ins have 45 seconds and extension tools have 5 minutes, within the shared run budget. Stop and timeout interrupt both the event wait and asynchronous host work. The host seals unanswered calls in the last checkpoint as unknown and persists a single terminal state without waiting for the worker. Check existing drafts before retrying.
+
 | Delivery while streaming | Effect |
 |---|---|
 | Next step | Insert a correction at a provider boundary within the original budget. Link it to that question for retry. |

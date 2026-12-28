@@ -134,7 +134,13 @@ class DiagnosticStoreTest {
         assertNull(skipped.copy(outcome = "failed", reason = "parse_failed").hotScanKey())
         assertFalse(scan.copy(module = "payment.notification", event = "event.received").detailedOnly())
         val tool = DiagnosticFields("assistant", "operation.started", "started", "assistant.tool")
-        assertTrue(tool.detailedOnly())
+        for (stage in DiagnosticVocabulary.assistantStages) {
+            assertTrue(tool.copy(reason = stage).valid())
+            assertTrue(tool.copy(reason = stage).detailedOnly())
+        }
+        val timeout = tool.copy(event = "operation.finished", outcome = "failed", reason = "assistant.tool_timeout")
+        assertTrue(timeout.valid())
+        assertFalse(timeout.detailedOnly())
         assertFalse(tool.copy(event = "operation.finished", outcome = "failed").detailedOnly())
         assertFalse(tool.copy(reason = "assistant.run").detailedOnly())
         val write = DiagnosticFields("ble", "operation.started", "started", "ble.write")

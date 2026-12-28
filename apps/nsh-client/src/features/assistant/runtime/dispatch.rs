@@ -2,6 +2,7 @@
 use super::*;
 
 pub(super) struct Dispatch<'a> {
+    pub diagnostics: &'a Operation,
     pub resolver: recall::Resolver,
     pub segment: &'a str,
     pub generation: u64,
@@ -69,6 +70,7 @@ impl Dispatch<'_> {
                         self.segment,
                         args,
                         &self.tools,
+                        self.diagnostics,
                         self.generation,
                         self.cancel,
                     )

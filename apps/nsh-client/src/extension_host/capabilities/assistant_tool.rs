@@ -325,6 +325,16 @@ fn page_offset(args: &Value, keys: &[&str]) -> Result<usize, String> {
         .ok_or_else(|| "invalid_pagination".into())
 }
 
+// A host timeout can drop the query future before it observes cancellation.
+// Each ticket belongs to just one caller, even when reads share a worker.
+struct AgentQuery(query_runtime::Ticket);
+
+impl Drop for AgentQuery {
+    fn drop(&mut self) {
+        query_runtime::cancel(&self.0);
+    }
+}
+
 impl Binding {
     async fn call_handler(
         &self,
@@ -392,10 +402,10 @@ impl Binding {
         // A unique native ticket makes cancellation remove just this consumer.
         let mut bytes = [0u8; 16];
         getrandom::fill(&mut bytes).map_err(|_| "extension_tool_unavailable")?;
-        let ticket = query_runtime::Ticket {
+        let ticket = AgentQuery(query_runtime::Ticket {
             owner: identity.id.clone(),
             id: format!("agent-{:032x}", u128::from_be_bytes(bytes)),
-        };
+        });
         audit(&identity.id, "assistant-context-requested");
         let result = match select(
             Box::pin(cancel.cancelled()),
@@ -403,15 +413,12 @@ impl Binding {
                 owner,
                 identity.scope.clone(),
                 query,
-                ticket.clone(),
+                ticket.0.clone(),
             )),
         )
         .await
         {
-            Either::Left(_) => {
-                query_runtime::cancel(&ticket);
-                return Err("assistant_cancelled".into());
-            }
+            Either::Left(_) => return Err("assistant_cancelled".into()),
             Either::Right((result, _)) => result,
         }?;
         if cancel.is_cancelled() {

@@ -26,7 +26,11 @@ internal object DiagnosticVocabulary {
         "keyboard.sample", "permission.requested", "scan.first_result", "scan.first_match", "scan.received",
         "connection.gatt", "connection.services", "connection.subscribed", "connection.first_notification", "connection.closed", "host.rejected",
     )
-    val reasons = setOf(
+    val assistantStages = setOf(
+        "assistant.summary", "assistant.tool", "assistant.dispatch", "assistant.catalog",
+        "assistant.related", "assistant.skills", "assistant.memory", "assistant.goals",
+    )
+    val reasons = assistantStages + setOf(
         "enabled", "disabled", "unavailable", "permission_denied", "service_disconnected", "no_window",
         "sensitive_screen", "tree_limit", "too_few_nodes", "no_status", "no_success_marker", "no_time",
         "invalid_time", "no_amount", "invalid_amount", "ambiguous_amount", "rejected_screen", "non_success_status",
@@ -44,7 +48,8 @@ internal object DiagnosticVocabulary {
         "assistant.rate_limit", "assistant.network", "assistant.tls", "assistant.protocol", "assistant.timeout",
         "assistant.output_limit", "assistant.context_limit", "assistant.provider", "assistant.storage", "assistant.interrupted",
         "assistant.http_client", "assistant.http_server", "assistant.refused", "assistant.configuration", "assistant.empty_response",
-        "assistant.summary", "assistant.tool", "assistant.review", "assistant.model_task", "assistant.connection_test",
+        "assistant.tool_timeout", "assistant.save_session", "assistant.start_run", "assistant.resolve",
+        "assistant.review", "assistant.model_task", "assistant.connection_test",
         "ocr.recognize", "ocr.no_text", "ocr.worker_failed", "ocr.receipt_queued", "ocr.receipt_duplicate",
         "ocr.receipt_rejected", "ocr.non_receipt", "ble.session", "ble.session_closed", "ble.session_invalidated",
         "ble.scan_start", "ble.scan_stop", "ble.connect", "ble.disconnect", "ble.write", "ble.connection_ready",
@@ -95,7 +100,7 @@ internal data class DiagnosticFields(
     fun detailedOnly() = outcome !in setOf("failed", "cancelled") && (
         (module == "payment.accessibility" && event in setOf(
             "event.received", "scan.scheduled", "scan.started", "scan.retry", "window.resolved", "tree.collected",
-        )) || (module == "assistant" && reason in setOf("assistant.summary", "assistant.tool")) ||
+        )) || (module == "assistant" && reason in DiagnosticVocabulary.assistantStages) ||
         (module == "ble" && (reason in setOf("ble.scan_start", "ble.scan_stop", "ble.write", "ble.write_no_response", "ble.write_default") ||
             event in setOf("scan.started", "scan.first_result", "scan.first_match", "connection.gatt", "connection.services"))) ||
         module == "keyboard"
