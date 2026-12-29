@@ -280,6 +280,7 @@ pub fn save(
     skill: &Skill,
     original: Option<(&Revision, String)>,
     origin: Option<&str>,
+    pin: bool,
 ) -> Result<(), String> {
     if !skill.valid() {
         return Err(copy(
@@ -300,8 +301,8 @@ pub fn save(
             .position(|s| s.id == source.id && s.version == source.version)
             .ok_or_else(|| {
                 copy(
-                    "This skill changed. Reopen it before editing.",
-                    "技能已变更，请重新打开。",
+                    "This command changed. Reopen it before editing.",
+                    "指令已变更，请重新打开。",
                 )
             })?;
         if skill == &items[i].current {
@@ -314,11 +315,14 @@ pub fn save(
     } else {
         None
     };
-    if items.iter().any(|v| &v.current == skill) {
-        return if target.is_none() {
-            Ok(())
+    if let Some(existing) = items.iter().find(|v| &v.current == skill) {
+        if target.is_some() {
+            return Err(copy("Already saved.", "此指令已保存。"));
+        }
+        return if pin {
+            configure(|w| w.today_skill = Some(existing.id.clone()))
         } else {
-            Err(copy("Already saved.", "此技能已保存。"))
+            Ok(())
         };
     }
     let mut updated = None;
@@ -346,13 +350,19 @@ pub fn save(
             }
             workspace.skills[i].revise(skill.clone(), reason);
         }
-        None => workspace.skills.push(Saved {
-            id: id(),
-            origin: origin.map(str::to_owned),
-            current: skill.clone(),
-            version: 1,
-            history: Vec::new(),
-        }),
+        None => {
+            let id = id();
+            if pin {
+                workspace.today_skill = Some(id.clone());
+            }
+            workspace.skills.push(Saved {
+                id,
+                origin: origin.map(str::to_owned),
+                current: skill.clone(),
+                version: 1,
+                history: Vec::new(),
+            });
+        }
     }
     local(|c| {
         let tx = c.unchecked_transaction().map_err(|_| "assistant_storage")?;

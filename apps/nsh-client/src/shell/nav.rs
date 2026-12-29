@@ -38,7 +38,8 @@ pub enum Route {
     ModelProfileEdit(ModelEditor),
     AppearanceSettings,
     UpdateSettings,
-    AssistantStudio,
+    LocalAnalysis,
+    Commands,
     /// Confirmed local assistant memories.
     SavedMemories(Option<String>),
     Insights,

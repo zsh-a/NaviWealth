@@ -164,6 +164,7 @@ impl Page {
 }
 
 pub(crate) fn memories_page(revision: Option<String>) -> NavPage {
+    let in_chat = nav::open().iter().rev().nth(1) == Some(&Route::Assistant);
     let detail = revision.and_then(|id| {
         assistant::memories()
             .into_iter()
@@ -259,6 +260,15 @@ pub(crate) fn memories_page(revision: Option<String>) -> NavPage {
                                 .pt_3()
                                 .pb_safe_area_plus(px(24.0))
                                 .gap_3()
+                                .child(when(
+                                    move || {
+                                        in_chat
+                                            && !page.inactive.get()
+                                            && !page.searching.get()
+                                            && page.inspecting.with(Option::is_none)
+                                    },
+                                    super::studio::thread_memory::controls,
+                                ))
                                 .child(when(
                                     move || {
                                         !page.inactive.get()

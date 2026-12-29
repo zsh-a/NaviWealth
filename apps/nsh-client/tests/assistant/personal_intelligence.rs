@@ -192,8 +192,9 @@ fn saved_metric_blocks_recompute_locally_and_keep_the_transcript_frozen() -> Res
     app.wait_for_gone("text:Stop", GONE)?;
     app.press_ready("id:pin-view")?;
     app.wait_for("text:Unpin from Today")?;
+    app.press_ready("id:save-view-proposal")?;
+    app.wait_for_gone("id:save-view-proposal", GONE)?;
     app.press_ready("id:open-live-view")?;
-    app.press_ready("id:save-live-view")?;
     app.wait_for_gone("id:save-live-view", GONE)?;
     let stored: String = db
         .query_row(

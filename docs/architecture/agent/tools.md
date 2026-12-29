@@ -161,7 +161,7 @@ Tap a button to open the native screen. The account editor starts with the propo
 
 ## Skills use the same tools as chat
 
-A skill is a reusable message and a source of guidance for matching tasks. Create one in Plans, customize a built-in, or review a `propose_skill` preview. Pin a saved skill in the current conversation to Today. Opening it fills an empty composer. Edit the text before Send. Pinning, opening, restoring and saving never run the skill.
+A skill is a reusable message and a source of guidance for matching tasks. The UI calls these saved commands. Long-press a user message to save its editable text, create one in Saved commands, customize an example, or review a `propose_skill` preview. Pin a saved skill in the current conversation to Today. Opening it fills an empty composer. Edit the text before Send. Pinning, opening, restoring and saving never run the skill.
 
 The request includes up to 24 saved titles from the current topic. Pass a short description in `find_actions.task` independently of the tool filter, for example `{"scope":"tools","query":"propose_record","task":"食堂 午餐 称重 单价"}`. The host can return one related saved skill and up to three [related memories](memory.md). This is context, not a new request or permission. Before proposing records, describe the goal using the owner’s words or visible image details. Text and images use the same lookup. Repeated discovery returns the tool schema without repeating already supplied revisions.
 

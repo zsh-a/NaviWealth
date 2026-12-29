@@ -182,8 +182,8 @@ pub(super) fn composer(
             )
         } else {
             copy(
-                "\n\nAll-topic search also includes messages, tasks and saved skills from other topics and services.",
-                "\n\n若允许跨主题检索，此服务还可按需查找其他主题和服务的消息、任务及已保存技能。",
+                "\n\nAll-topic search also includes messages, tasks and saved commands from other topics and services.",
+                "\n\n若允许跨主题检索，此服务还可按需查找其他主题和服务的消息、任务及已保存指令。",
             )
         };
         let mut dialog = alert_dialog()
@@ -401,15 +401,6 @@ pub(super) fn composer(
                                 .style_when(stacked, |s| s.flex_col())
                                 .gap_1()
                                 .child(tile(
-                                    Icon::Chart,
-                                    || copy("Analysis", "分析"),
-                                    None,
-                                    Box::new(move || {
-                                        options.set(false);
-                                        studio::open();
-                                    }),
-                                ))
-                                .child(tile(
                                     Icon::Photo,
                                     || copy("Add photos", "添加照片"),
                                     Some(std::rc::Rc::new(move || {
@@ -444,25 +435,6 @@ pub(super) fn composer(
                                 .style_when(stacked, |s| s.flex_col())
                                 .gap_1()
                                 .child(tile(
-                                    Icon::Bolt,
-                                    || copy("Commands", "快捷指令"),
-                                    None,
-                                    Box::new(move || {
-                                        options.set(false);
-                                        let value = input.get_untracked();
-                                        report(
-                                            error,
-                                            assistant::set_composer(format!(
-                                                "{}{}{}",
-                                                value,
-                                                if value.is_empty() { "" } else { " " },
-                                                "/"
-                                            )),
-                                        );
-                                        composer_focus.focus();
-                                    }),
-                                ))
-                                .child(tile(
                                     Icon::Link,
                                     || copy("Reference", "引用记录"),
                                     Some(std::rc::Rc::new(assistant::busy)),
@@ -481,6 +453,16 @@ pub(super) fn composer(
                                         composer_focus.focus();
                                     }),
                                 ))
+                                .child(tile(
+                                    Icon::Bolt,
+                                    || copy("Saved commands", "常用指令"),
+                                    None,
+                                    Box::new(move || {
+                                        options.set(false);
+                                        dismiss_keyboard();
+                                        nav::push(Route::Commands);
+                                    }),
+                                ))
                                 .child(when(crate::features::health::favorites::any, move || {
                                     tile(
                                         Icon::Bookmark,
@@ -491,16 +473,7 @@ pub(super) fn composer(
                                             favorites.set(true);
                                         }),
                                     )
-                                }))
-                                .child(tile(
-                                    Icon::Receipt,
-                                    crate::i18n::statement_import::title,
-                                    None,
-                                    Box::new(move || {
-                                        options.set(false);
-                                        nav::push(Route::StatementImport);
-                                    }),
-                                )),
+                                })),
                         ),
                 )
             },

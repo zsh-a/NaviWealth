@@ -253,35 +253,70 @@ impl OpenView {
                 .cloned()
                 .or_else(|| (untracked(pinned).as_ref() == Some(&current)).then_some(current))
         };
-        dismiss_keyboard();
-        self.saving.set(true);
-        spawn(async move {
-            let accepted = match &before {
-                // Saving the new name is already explicit. Compare the actual
-                // definitions only when what the view shows will change.
-                Some(old) if old.blocks != next.blocks || old.period != next.period => {
-                    replace(old, &next, copy("Replace saved view?", "覆盖已存视图？")).await
-                }
-                _ => true,
-            };
-            if !self.saving.try_set(false) || !accepted {
-                return;
-            }
-            let result = views::save(before.as_ref(), Some(next.clone()));
-            crate::ui::haptics::outcome(result.is_ok());
-            match result {
-                Ok(()) => {
-                    batch(|| {
-                        self.source.set(next.clone());
-                        self.displayed.set(next);
-                        self.editing.set(None);
-                    });
-                    show_toast(copy("Saved in Review", "已保存到回顾"), None);
-                }
-                Err(e) => show_toast(e, None),
-            }
+        save_layout(before, next, self.saving, move |next| {
+            batch(|| {
+                self.source.set(next.clone());
+                self.displayed.set(next);
+                self.editing.set(None);
+            });
         });
     }
+}
+
+/// Saving from a conversation uses the same replacement review as the live editor.
+pub(super) fn save_proposal(layout: Stored<Layout>) -> impl IntoElement {
+    let saving = signal(false);
+    when(
+        move || !work::workspace().saved_views.contains(&layout.get()),
+        move || {
+            Btn::primary()
+                .size(Size::Small)
+                .label(|| copy("Save to Review", "保存到回顾").into())
+                .disabled(move || assistant::busy() || saving.get())
+                .on_press_silent(move || {
+                    let next = layout.get();
+                    let before = work::workspace()
+                        .saved_views
+                        .iter()
+                        .find(|old| old.title == next.title)
+                        .cloned();
+                    save_layout(before, next, saving, |_| {});
+                })
+                .test_id("save-view-proposal")
+        },
+    )
+}
+
+fn save_layout(
+    before: Option<Layout>,
+    next: Layout,
+    saving: Signal<bool>,
+    saved: impl FnOnce(Layout) + 'static,
+) {
+    dismiss_keyboard();
+    saving.set(true);
+    spawn(async move {
+        let accepted = match &before {
+            // Saving the new name is already explicit. Compare the actual
+            // definitions only when what the view shows will change.
+            Some(old) if old.blocks != next.blocks || old.period != next.period => {
+                replace(old, &next, copy("Replace saved view?", "覆盖已存视图？")).await
+            }
+            _ => true,
+        };
+        if !saving.try_set(false) || !accepted {
+            return;
+        }
+        let result = views::save(before.as_ref(), Some(next.clone()));
+        crate::ui::haptics::outcome(result.is_ok());
+        match result {
+            Ok(()) => {
+                saved(next);
+                show_toast(copy("Saved in Review", "已保存到回顾"), None);
+            }
+            Err(e) => show_toast(e, None),
+        }
+    });
 }
 
 fn remove(layout: Layout) {

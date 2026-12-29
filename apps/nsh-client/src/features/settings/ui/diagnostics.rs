@@ -207,7 +207,7 @@ pub(super) fn reason_label(reason: &str) -> String {
             ("assistant.dispatch", "Local tool dispatch", "本地工具调度"),
             ("assistant.catalog", "Action catalog", "操作目录"),
             ("assistant.related", "Related records", "关联记录"),
-            ("assistant.skills", "Skill matching", "技能匹配"),
+            ("assistant.skills", "Command matching", "指令匹配"),
             ("assistant.memory", "Memory search", "记忆检索"),
             ("assistant.goals", "Related goals", "关联目标"),
             ("assistant.save_session", "Save conversation", "保存对话"),

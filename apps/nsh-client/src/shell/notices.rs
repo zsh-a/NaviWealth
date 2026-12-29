@@ -45,6 +45,12 @@ pub fn DesignReviewTools(_props: DesignReviewToolsProps) -> impl IntoElement {
             "review-insights",
             Rc::new(|| nav::push(Route::Insights)),
         ));
+        rows.push((
+            Icon::List,
+            copy("Local analysis", "本地分析"),
+            "review-analysis",
+            Rc::new(|| nav::push(Route::LocalAnalysis)),
+        ));
         let workspace = crate::features::assistant::studio::workspace();
         if !workspace.saved_views.is_empty() || workspace.today_view.is_some() {
             rows.push((

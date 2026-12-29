@@ -927,8 +927,8 @@ fn service_access(account: ModelAccount) -> impl IntoElement {
                 "当前主题可带入其他服务的历史。",
             ),
             Access::AllTopics => copy(
-                "This service can search messages, tasks and saved skills across all topics and services.",
-                "可跨主题和服务检索消息、任务及已保存技能。",
+                "This service can search messages, tasks and saved commands across all topics and services.",
+                "可跨主题和服务检索消息、任务及已保存指令。",
             ),
         };
         let revoke = if current.get() == Access::Ask {

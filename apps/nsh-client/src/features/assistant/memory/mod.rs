@@ -76,19 +76,6 @@ pub(super) fn active(m: &Memory, topic: &str, today: Day) -> bool {
         && m.through.is_none_or(|day| day >= today)
 }
 
-pub fn active_preferences() -> Vec<String> {
-    let topic = selected_thread().unwrap_or_else(|| MAIN_THREAD_ID.into());
-    let today = clock::today();
-    memory_state().with(|rows| {
-        rows.0
-            .iter()
-            .filter(|m| m.preference && active(m, &topic, today))
-            .take(3)
-            .map(|m| m.text.clone())
-            .collect()
-    })
-}
-
 pub async fn review_overlap(
     ignored: Vec<(String, String)>,
 ) -> Result<Option<(Memory, Memory)>, String> {

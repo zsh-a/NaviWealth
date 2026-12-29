@@ -111,6 +111,14 @@ fn suggestions(mark: char, q: &str, balances: Option<&Balances>) -> Vec<Choice> 
                     c.group = Some(copy("Recent", "最近使用"));
                 }
             }
+            // Search all templates by name or text. With just "/" show recent and logging actions.
+            if query.is_empty() {
+                let mut index = 0;
+                commands.retain(|item| {
+                    index += 1;
+                    index <= 3 || recent.0.contains(&item.fill)
+                });
+            }
             commands.sort_by_key(|c| {
                 recent
                     .0

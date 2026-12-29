@@ -46,7 +46,8 @@ pub fn shell(native_slots: crate::shell::native_slots::NativeSlots) -> impl Into
                         let page = match route {
                             Route::EditMeal(id) => edit_meal_page(&id),
                             Route::Assistant => crate::features::assistant::ui::page(),
-                            Route::AssistantStudio => crate::features::assistant::ui::studio::page(),
+                            Route::LocalAnalysis => crate::features::assistant::ui::studio::analysis_page(),
+                            Route::Commands => crate::features::assistant::ui::studio::commands_page(),
                             Route::SavedMemories(revision) => crate::features::assistant::ui::memories_page(revision),
                             Route::SavedViews(layout) => crate::features::assistant::ui::studio::views::page(layout),
                             Route::Insights => crate::features::assistant::ui::studio::insights::page(),

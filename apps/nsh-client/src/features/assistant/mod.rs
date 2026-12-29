@@ -551,8 +551,8 @@ pub fn delete_topic(id: &str) -> Result<(), String> {
 pub(crate) mod memory;
 use memory::refresh_memories;
 pub use memory::{
-    active_preferences, clear_expired, delete_memory, memories, memory_count, memory_usage,
-    related_memory, resolve_overlap, review_overlap, save_memory, set_memory_policy,
+    clear_expired, delete_memory, memories, memory_count, memory_usage, related_memory,
+    resolve_overlap, review_overlap, save_memory, set_memory_policy,
 };
 pub fn ready() -> bool {
     settings::ready_account().is_some()

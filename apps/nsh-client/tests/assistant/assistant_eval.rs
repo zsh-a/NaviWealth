@@ -403,8 +403,8 @@ fn skipped_condition_and_reused_routine_never_replay_a_report() -> Result<(), St
     app.press_ready("label:Threads")?;
     app.press_ready("text:New topic")?;
     app.press_ready("label:Threads")?;
-    app.press_ready("text:Local analysis & plans")?;
-    app.press_ready("text:Plans")?;
+    app.press_ready("text:Saved commands")?;
+    app.press_ready("text:Routines")?;
     app.press_ready("text:Use a routine from another thread")?;
     app.press_ready("id:reuse-routine")?;
     app.press_ready("id:assistant-scope")?;
@@ -465,8 +465,10 @@ fn local_insights_can_be_disabled_and_restored_without_a_model() -> Result<(), S
     let report = &records(dir.path(), "assistant_sessions")[0]["messages"][0]["exhibit"]["Report"];
     assert_eq!(report["now"]["value"], 6720);
     assert_eq!(report["before"]["value"], 16128);
-    app.press_ready("id:assistant-scope")?;
-    app.press_ready("text:Insights")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("label:Review")?;
+    app.press_ready("id:review-tools")?;
+    app.press_ready("id:review-insights")?;
     app.press_ready("id:insight-menu")?;
     app.press_ready("text:Disable local insights")?;
     app.wait_for("text:Enable local insights")?;
@@ -476,9 +478,9 @@ fn local_insights_can_be_disabled_and_restored_without_a_model() -> Result<(), S
         storage.entries().into_iter().collect(),
         None,
     );
-    app.press_ready("label:Personal Agent")?;
-    app.press_ready("id:assistant-scope")?;
-    app.press_ready("text:Insights")?;
+    app.press_ready("label:Review")?;
+    app.press_ready("id:review-tools")?;
+    app.press_ready("id:review-insights")?;
     app.wait_for("text:Local insights off")?;
     app.press_ready("text:Enable local insights")?;
     app.wait_for("text:Show on Today again")?;
@@ -1044,8 +1046,8 @@ fn photo_task_loads_skill_and_pricing_before_scaling_the_meal() -> Result<(), St
     send(&mut app, "Save a skill for lunch.")?;
     app.wait_for("Review skill.")?;
     app.wait_for_gone("text:Stop", GONE)?;
-    app.press_ready("text:Save skill")?;
-    app.wait_for("text:Saved in Plans")?;
+    app.press_ready("text:Save command")?;
+    app.wait_for("text:Command saved")?;
     send(&mut app, "Track my protein and net worth.")?;
     app.press_ready("id:goal-confirm")?;
     app.wait_for("text:Goals saved")?;
@@ -1228,9 +1230,9 @@ fn a_saved_skill_uses_the_same_tools_as_chat_after_restart() -> Result<(), Strin
     app.wait_for_gone("text:Stop", GONE)?;
     app.wait_for("id:save-skill-preview")?;
     app.type_ready("id:skill-prompt", " Include naps.")?;
-    assert!(!app.shows("text:Saved in Plans"));
-    app.press_ready("text:Save skill")?;
-    app.wait_for("text:Saved in Plans")?;
+    assert!(!app.shows("text:Command saved"));
+    app.press_ready("text:Save command")?;
+    app.wait_for("text:Command saved")?;
     app.press_ready("text:Open in composer")?;
     app.wait_for("id:active-skill")?;
     assert_eq!(
@@ -1348,7 +1350,7 @@ fn skill_links_a_meal_to_a_real_payment_only_after_review() -> Result<(), String
     send(&mut app, "Prepare a reusable lunch review.")?;
     app.wait_for("text:Check this skill.")?;
     app.wait_for_gone("text:Stop", GONE)?;
-    app.press_ready("text:Save skill")?;
+    app.press_ready("text:Save command")?;
     app.press_ready("text:Open in composer")?;
     app.wait_for("id:active-skill")?;
     assert_eq!(provider.requests().len(), 2);
@@ -1697,13 +1699,13 @@ fn skill_revision_uses_feedback_preserves_pin_and_restores_as_a_new_version() ->
     };
     app.press_ready("label:Personal Agent")?;
     app.press_ready("label:Threads")?;
-    app.press_ready("text:Local analysis & plans")?;
-    app.press_ready("text:Plans")?;
-    app.press_ready("text:New skill")?;
+    app.press_ready("text:Saved commands")?;
+    app.press_ready("text:New command")?;
     app.type_ready("id:skill-name", "Lunch")?;
     app.type_ready("id:skill-prompt", "Review my lunch.")?;
     app.press_ready("id:skill-save")?;
     app.press_ready("text:Pin to Today")?;
+    app.press_ready("id:command-more")?;
     app.press_ready("text:Improve with AI")?;
     app.wait_for("label:Message")?;
     assert!(
@@ -1722,7 +1724,7 @@ fn skill_revision_uses_feedback_preserves_pin_and_restores_as_a_new_version() ->
     app.clear_ready("id:skill-prompt")?;
     app.type_ready("id:skill-prompt", "Compare first. Then show evidence.")?;
     app.press_ready("id:accept-skill-update")?;
-    app.wait_for("text:/Skill updated/")?;
+    app.wait_for("text:/Command updated/")?;
     let w = saved();
     assert_eq!(w["skills"][0]["version"], 2);
     let accepted: String = db.query_row(
@@ -1751,10 +1753,10 @@ fn skill_revision_uses_feedback_preserves_pin_and_restores_as_a_new_version() ->
     app.wait_for("id:today-skill >> text:Lunch habits")?;
     app.press_ready("label:Personal Agent")?;
     app.press_ready("label:Add to conversation")?;
-    app.press_ready("text:Analysis")?;
-    app.press_ready("text:Plans")?;
+    app.press_ready("text:Saved commands")?;
     app.press_ready("text:Lunch habits")?;
-    app.press_ready("text:Version history · Current 2")?;
+    app.press_ready("id:command-more")?;
+    app.press_ready("text:Version history")?;
     app.press_ready("text:Restore this version")?;
     assert_eq!(
         app.screen().input_text("id:skill-prompt")?,
@@ -1775,15 +1777,57 @@ fn skill_revision_uses_feedback_preserves_pin_and_restores_as_a_new_version() ->
 }
 
 #[test]
+fn save_user_message_as_command_without_replaying_or_replacing_a_draft() -> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    let provider = Provider::new(vec![Reply::Text("Checked.")]);
+    let (mut app, storage) = start_in(Some(dir.path()), provider.account(), None);
+    app.press_ready("label:Personal Agent")?;
+    send(&mut app, "Compare lunch costs.")?;
+    app.wait_for("text:Checked.")?;
+    app.wait_for_gone("text:Stop", GONE)?;
+    app.type_ready("label:Message", "Keep this draft")?;
+    app.long_press("text:Compare lunch costs.")?;
+    app.press_ready("text:Save as command")?;
+    app.wait_for("id:skill-prompt")?;
+    assert_eq!(
+        app.screen().input_text("id:skill-prompt")?,
+        Some("Compare lunch costs.")
+    );
+    app.type_ready("id:skill-name", "Lunch costs")?;
+    app.type_ready("id:skill-prompt", " Exclude weekends.")?;
+    app.press_ready("text:Pin to Today")?;
+    app.press_ready("id:save-message-command")?;
+    app.wait_for_gone("id:save-message-command", GONE)?;
+    assert_eq!(
+        app.screen().input_text("label:Message")?,
+        Some("Keep this draft")
+    );
+    app.clear_ready("label:Message")?;
+    drop(app);
+    let (mut app, _) = start_in(
+        Some(dir.path()),
+        storage.entries().into_iter().collect(),
+        None,
+    );
+    app.press_ready("id:today-skill")?;
+    app.wait_for("id:active-skill")?;
+    assert_eq!(
+        app.screen().input_text("label:Message")?,
+        Some("Compare lunch costs. Exclude weekends.")
+    );
+    assert_eq!(provider.requests().len(), 1);
+    Ok(())
+}
+
+#[test]
 fn edited_skill_run_can_be_refined_from_its_reply_without_auto_sending() -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
     let provider = Provider::new(vec![Reply::Text("The lunch records are ready.")]);
     let (mut app, _) = start_in(Some(dir.path()), provider.account(), None);
     app.press_ready("label:Personal Agent")?;
     app.press_ready("label:Threads")?;
-    app.press_ready("text:Local analysis & plans")?;
-    app.press_ready("text:Plans")?;
-    app.press_ready("text:New skill")?;
+    app.press_ready("text:Saved commands")?;
+    app.press_ready("text:New command")?;
     app.type_ready("id:skill-name", "Lunch")?;
     app.type_ready("id:skill-prompt", "Review lunch.")?;
     app.press_ready("id:skill-save")?;
@@ -1793,7 +1837,7 @@ fn edited_skill_run_can_be_refined_from_its_reply_without_auto_sending() -> Resu
     app.wait_for("text:The lunch records are ready.")?;
     app.wait_for_gone("text:Stop", GONE)?;
     app.press_ready("label:Message options")?;
-    app.press_ready("text:Improve this skill")?;
+    app.press_ready("text:Improve this command")?;
     app.wait_until("improve request", GONE, |screen| {
         screen
             .input_text("label:Message")
@@ -1811,13 +1855,14 @@ fn edited_skill_run_can_be_refined_from_its_reply_without_auto_sending() -> Resu
     app.wait_for_gone("text:Stop", GONE)?;
     assert!(!next.requests()[0].to_string().contains("List costs first."));
     app.press_ready("label:Add to conversation")?;
-    app.press_ready("text:Analysis")?;
-    app.press_ready("text:Plans")?;
+    app.press_ready("text:Saved commands")?;
     app.press_ready("text:Lunch")?;
-    app.press_ready("text:Edit skill")?;
+    app.press_ready("id:command-more")?;
+    app.press_ready("text:Edit command")?;
     app.clear_ready("id:skill-name")?;
     app.type_ready("id:skill-name", "Midday")?;
     app.press_ready("id:skill-save")?;
+    app.press_ready("id:command-more")?;
     app.press_ready("text:Review my last wording")?;
     app.wait_for("id:skill-prompt")?;
     assert_eq!(

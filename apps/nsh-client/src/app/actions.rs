@@ -333,10 +333,16 @@ const CATALOG: &[Definition] = &[
         Today(TodayAction::Alerts),
     ),
     (
+        "assistant.analysis",
+        "Local analysis",
+        "本地分析",
+        Page(|| Route::LocalAnalysis),
+    ),
+    (
         "assistant.plans",
-        "Plans and skills",
-        "计划与技能",
-        Page(|| Route::AssistantStudio),
+        "Saved commands",
+        "常用指令",
+        Page(|| Route::Commands),
     ),
     (
         "assistant.memories",

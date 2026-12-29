@@ -512,7 +512,7 @@ fn append_in(
         Exhibit::Portfolio(_) => copy("Net worth", "净资产概览"),
         Exhibit::Report(r) | Exhibit::HealthOverview(r) => r.request.group.title(),
         Exhibit::Skill(skill) => skill.title.clone(),
-        Exhibit::SkillChange(_) => copy("Review skill update", "核对技能修改"),
+        Exhibit::SkillChange(_) => copy("Review command update", "核对指令修改"),
         Exhibit::View(board) => board.layout.title.clone(),
         Exhibit::Actions(_) => copy("Open in app", "在应用中打开"),
         Exhibit::Edit(_) => copy("Review changes", "核对修改"),

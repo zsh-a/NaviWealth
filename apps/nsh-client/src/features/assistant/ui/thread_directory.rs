@@ -442,12 +442,25 @@ pub(super) fn directory(
                                 .child(model_row(panel))
                                 .child(shortcut(
                                     Icon::Chart,
-                                    copy("Local analysis & plans", "本地分析与复盘"),
+                                    copy("Local analysis", "本地分析"),
                                     || 0,
                                     move || {
                                         dismiss_keyboard();
                                         panel.set(Panel::Chat);
-                                        super::studio::open();
+                                        nav::push(Route::LocalAnalysis);
+                                    },
+                                ))
+                                .child(shortcut(
+                                    Icon::Bolt,
+                                    copy("Saved commands", "常用指令"),
+                                    || {
+                                        let w = assistant::studio::workspace();
+                                        w.skills.len() + w.routines.len()
+                                    },
+                                    move || {
+                                        dismiss_keyboard();
+                                        panel.set(Panel::Chat);
+                                        nav::push(Route::Commands);
                                     },
                                 ))
                                 .child(

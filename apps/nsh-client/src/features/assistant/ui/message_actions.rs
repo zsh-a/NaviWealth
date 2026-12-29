@@ -82,7 +82,7 @@ pub(super) fn menu(
                     let Some(source) = &run.source else { continue };
                     format!(
                         "{} · {} v{}",
-                        copy("Skill", "技能"),
+                        copy("Command", "指令"),
                         run.title,
                         source.version
                     )
@@ -156,14 +156,16 @@ pub(super) fn menu(
             && owner.as_ref().is_some_and(|m| !m.text.trim().is_empty())
         {
             let label = if skill.is_some() {
-                copy("Improve this skill", "改进此技能")
+                copy("Improve this command", "改进此指令")
             } else {
-                copy("Turn into a skill", "提炼为技能")
+                copy("Draft a command", "生成常用指令草稿")
             };
             sheet = sheet.action("skill", label);
         }
         if user {
-            sheet = sheet.action("edit", copy("Edit as draft", "重新编辑"));
+            sheet = sheet
+                .action("edit", copy("Edit as draft", "重新编辑"))
+                .action("save-command", copy("Save as command", "保存为常用指令"));
         }
     }
     if !assistant::busy() {
@@ -195,13 +197,14 @@ pub(super) fn menu(
         match action {
             "hide" => report(error, fold(&item.message.id, true)),
             "copy" => copy_text(value),
+            "save-command" => selection.set(Some(Selection::Command(value))),
             "select" => selection.set(Some(Selection::Text(value))),
             "sources" => selection.set(Some(Selection::Sources { sources, memories })),
             "skill" => {
                 let mut prompt=match skill {
                     Some(skill)=>studio::improve_prompt(&skill),
-                    None=>copy("Turn this request and my feedback into a reusable skill. Keep one-off details out and preview the instructions.",
-                        "把这次请求和我的反馈提炼为可复用技能，去掉仅适用于本次的细节，先给我预览指令。").to_owned(),
+                    None=>copy("Turn this request and my feedback into a reusable command. Keep one-off details out and preview the instructions.",
+                        "把这次请求和我的反馈提炼为可复用指令，去掉仅适用于本次的细节，先给我预览指令。").to_owned(),
                 };
                 if let Some(m) = owner {
                     prompt.push_str(copy("\nOriginal request: ", "\n原始请求："));
@@ -282,6 +285,7 @@ pub(super) fn menu(
 #[derive(Clone, PartialEq)]
 pub(super) enum Selection {
     Text(String),
+    Command(String),
     Sources {
         sources: Vec<String>,
         memories: Vec<(String, String)>,
@@ -298,6 +302,10 @@ pub(super) fn selection_sheet(value: Signal<Option<Selection>>) -> impl IntoElem
         move || value.get(),
         move |selection| {
             let (title, content, memories) = match selection {
+                Selection::Command(text) => {
+                    return studio::command_sheet(text, move || value.with(Option::is_some), close)
+                        .into_element();
+                }
                 Selection::Text(text) => (copy("Select text", "选择文字"), text, Vec::new()),
                 Selection::Sources { sources, memories } => (
                     copy("Shared context", "查看引用内容"),

@@ -441,7 +441,9 @@ fn photos_are_staged_locally_without_a_model_and_can_be_removed() -> Result<(), 
     app.wait_for_gone("label:Remove photo", GONE)?;
     assert!(network.requests().is_empty());
     app.press_ready("label:Add to conversation")?;
-    app.wait_for("text:Import statement")?;
+    app.wait_for("text:Saved commands")?;
+    app.wait_for("text:Reference")?;
+    assert!(!app.shows("text:Import statement"));
     assert!(!app.shows("text:Favorite meals"));
     app.wait_for("text:Add photos")?;
     Ok(())
@@ -832,5 +834,29 @@ fn tasks_show_pending_artifact_and_follow_exact_source_without_replay() -> Resul
     app.press_ready("text:Tasks")?;
     app.wait_for("text:Completed")?;
     assert_eq!(provider.requests().len(), 1);
+    Ok(())
+}
+
+#[test]
+fn review_analysis_opens_a_local_report_and_memory_pause_stays_in_the_thread() -> Result<(), String>
+{
+    let (mut app, _) = start(Vec::new(), None);
+    app.press_ready("label:Review")?;
+    app.press_ready("id:review-tools")?;
+    app.press_ready("id:review-analysis")?;
+    app.wait_for("text:Local analysis")?;
+    app.press_ready("text:Daily spending")?;
+    app.wait_for("id:assistant-report")?;
+    app.press_ready("label:Threads")?;
+    app.press_ready("text:Saved memories")?;
+    app.press_ready("id:assistant-memory-toggle")?;
+    app.wait_for("text:Memory search in this thread: paused")?;
+    app.press_ready("label:Back")?;
+    app.wait_for("text:/Memory paused/")?;
+    app.press_ready("label:Threads")?;
+    app.press_ready("text:New topic")?;
+    app.press_ready("label:Threads")?;
+    app.press_ready("text:Saved memories")?;
+    app.wait_for("text:Memory search in this thread: on")?;
     Ok(())
 }

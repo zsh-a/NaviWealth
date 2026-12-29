@@ -98,6 +98,8 @@ fn content(board: Board, today: bool, historical: bool, library: bool) -> impl I
         view()
             .flex_row()
             .flex_wrap()
+            .gap_1()
+            .child((!today).then(|| library::save_proposal(layout)))
             .child(detail)
             .child(pin)
             .child(adapt),

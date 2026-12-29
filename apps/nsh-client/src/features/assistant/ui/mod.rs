@@ -874,6 +874,18 @@ fn empty(
             },
         ))
         .child(when(
+            move || {
+                !tools.menu.get() && !drafting() && !dated() && !work::workspace().skills.is_empty()
+            },
+            move || {
+                view().w_full().child(local_action(
+                    Icon::Bolt,
+                    copy("Saved commands", "常用指令"),
+                    || nav::push(Route::Commands),
+                ))
+            },
+        ))
+        .child(when(
             || !assistant::ready(),
             move || {
                 view().w_full().gap(px(20.0)).child(when(
@@ -1285,7 +1297,9 @@ fn message_row(
             .child(
                 text(move || {
                     message.with(|row| match row.message.exhibit.as_deref() {
-                        Some(work::Exhibit::Skill(_)) => copy("Suggested skill", "建议技能").into(),
+                        Some(work::Exhibit::Skill(_)) => {
+                            copy("Suggested command", "建议指令").into()
+                        }
                         _ => row.message.text.clone(),
                     })
                 })
