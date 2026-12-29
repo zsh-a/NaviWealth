@@ -4,12 +4,7 @@ import { tr } from "./i18n";
 
 type Pending = Pick<
   Summary,
-  | "pending_count"
-  | "pending_names"
-  | "receipt_count"
-  | "receipt_action"
-  | "statement_pending"
-  | "review_ready"
+  "pending_count" | "pending_names" | "receipt_count" | "receipt_action" | "statement_pending"
 >;
 
 /** Unfinished work, most urgent first. Receipts wait behind an open statement. */
@@ -36,11 +31,5 @@ export function pendingTasks(s: Pending) {
       label: draft,
       subtitle: s.pending_names.join(tr("、")) || undefined,
     },
-    s.review_ready &&
-      (s.statement_pending || s.receipt_count > 0 || s.pending_count > 0) && {
-        target: "review" as const,
-        label: tr("上周解读待生成"),
-        subtitle: undefined,
-      },
   ].filter((task) => !!task);
 }

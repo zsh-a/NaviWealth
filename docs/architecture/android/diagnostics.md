@@ -1,6 +1,6 @@
 # Trace an Android operation
 
-Open **Settings → Diagnostics & logs**, or **View capture diagnostics** from receipt settings. Filter by module, severity and time. Open an event to follow its trace or paste the copied trace ID. The recent list shows up to 200 events per query.
+Open **Settings → About NaviWealth → Diagnostics & logs**, or **View capture diagnostics** from receipt settings. Filter by module, severity and time. Open an event to follow its trace or paste the copied trace ID. The recent list shows up to 200 events per query.
 
 For an intermittent issue, enable detailed recording for the relevant module, reproduce it and refresh. Detailed recording lasts 15 minutes. **Export report** above the filters shares all retained events as JSONL. Clearing logs does not change the ledger or pending receipts.
 

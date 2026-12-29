@@ -106,8 +106,6 @@ export function Page(props: NativePageProps) {
               receipt_count,
               receipt_action,
               statement_pending,
-              review_ready,
-              first_use,
             } = current();
             return {
               pending_count,
@@ -115,7 +113,6 @@ export function Page(props: NativePageProps) {
               receipt_count,
               receipt_action,
               statement_pending,
-              review_ready: review_ready && !first_use,
             };
           });
           const guided = computed(
@@ -137,7 +134,6 @@ export function Page(props: NativePageProps) {
               pending().pending_count,
               pending().receipt_count,
               pending().statement_pending,
-              pending().review_ready,
             ].join(":"),
           );
           return (

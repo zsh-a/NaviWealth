@@ -206,8 +206,8 @@ fn independent_settings_pages_reflow_and_return_to_index_with_large_text() -> Re
             "label:Height",
         ),
         (
-            "label:/^Version & updates, /",
-            "Version & updates",
+            "label:/^About NaviWealth, /",
+            "About NaviWealth",
             "text:NaviWealth",
         ),
     ] {

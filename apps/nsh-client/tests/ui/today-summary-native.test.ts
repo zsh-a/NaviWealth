@@ -44,7 +44,7 @@ test("Today distinguishes an empty day from a first visit and keeps shortcuts in
     await app.waitFor(food);
     await app.waitFor("id:today-spending >> text:¥0.00");
     if (empty) {
-      await app.waitFor("label:尚未记录");
+      expect(app.shows("id:today-intake")).toBe(false);
       expect(app.shows("id:today-actions >> text:导入账单")).toBe(false);
     } else {
       await app.waitFor("id:extension-action-latest-record");

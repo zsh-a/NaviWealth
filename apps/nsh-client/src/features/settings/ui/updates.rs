@@ -15,12 +15,12 @@ use crate::{
     ui::{Btn, Icon, Type, Typo, color, feedback::spinner, icon, surface},
 };
 
-fn title() -> &'static str {
-    copy("Version & updates", "版本与更新")
+pub(super) fn title() -> &'static str {
+    copy("About NaviWealth", "关于 NaviWealth")
 }
 
 pub(crate) fn updates_row() -> impl IntoElement {
-    super::overview::entry_list_row(Icon::Refresh, title, summary, tint, || {
+    super::overview::entry_list_row(Icon::Info, title, summary, tint, || {
         nav::push(Route::UpdateSettings)
     })
 }
@@ -91,7 +91,8 @@ pub(crate) fn updates_page() -> NavPage {
         .child(dynamic(move || {
             let release = offer.get()?;
             Some(untracked(|| release_view(release).into_element()))
-        }));
+        }))
+        .child(surface::group().child(super::diagnostics::row()));
     super::kit::form_page(
         title,
         nav::pop,

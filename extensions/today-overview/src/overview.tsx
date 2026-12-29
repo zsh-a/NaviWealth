@@ -12,7 +12,10 @@ export function Overview(props: TodayActions & { current: () => Summary }) {
     const { spending, spending_count, budget } = current();
     return { spending, spending_count, budget };
   });
-  const columns = computed(() => paired(current()));
+  const showIntake = computed(
+    () => !!nutrition() || goal() !== null || current().has_favorites || !!current().missing_meal,
+  );
+  const columns = computed(() => showIntake() && paired(current()));
   return (
     <FocusBand testID="today-totals">
       <Reveal
@@ -35,15 +38,17 @@ export function Overview(props: TodayActions & { current: () => Summary }) {
             level={columns() && goal() !== null}
             action={action}
           />
-          <Intake
-            nutrition={nutrition()}
-            goal={goal()}
-            paired={columns()}
-            action={action}
-            level={columns() && !!spending().budget}
-            expanded={macros()}
-            toggle={() => macros.set(!macros())}
-          />
+          {showIntake() && (
+            <Intake
+              nutrition={nutrition()}
+              goal={goal()}
+              paired={columns()}
+              action={action}
+              level={columns() && !!spending().budget}
+              expanded={macros()}
+              toggle={() => macros.set(!macros())}
+            />
+          )}
         </View>
       </Reveal>
     </FocusBand>

@@ -365,15 +365,8 @@ export function Contribution(props){const value=data(props);return view(()=>{con
             .iter()
             .any(|text| text.contains("private tail"))
     );
-    // One thing at a time: the ready reading waits behind the draft.
-    let reading = "Last week's reading is ready to generate";
-    assert!(!app.shows(reading));
-    app.press_ready("id:today-attention-more")?;
-    app.wait_for("id:today-task-list")?;
-    app.wait_for(reading)?;
-    app.back()?;
-    app.wait_for_gone("task-sheet", GONE)?;
-    assert!(!app.shows(reading));
+    // An optional weekly reading must not add a second task behind the draft.
+    assert!(!app.shows("id:today-attention-more"));
     app.wait_for("text:Foreign Today · 2026-12-05 · denied")?;
     app.wait_for("label:咖啡 +1 杯")?;
     app.wait_for("id:extension-action-all-today-records")?;

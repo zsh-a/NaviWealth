@@ -696,6 +696,14 @@ fn recent_capture_opens_the_selected_receipt_instead_of_the_first_provider() -> 
     app.press_ready("label:Settings")?;
     app.type_ready("id:settings-search", "Auto-capture receipts")?;
     app.press_ready("text:Auto-capture receipts")?;
+    app.wait_for("text:Recent receipt results")?;
+    let stats = "label:Recording statistics, Last 30 days";
+    app.wait_for(stats)?;
+    assert!(!app.shows("text:/^Last 30 days · Auto-posted/"));
+    app.press_ready(stats)?;
+    app.wait_for("text:/^Last 30 days · Auto-posted/")?;
+    app.press_ready(stats)?;
+    app.wait_for_gone("text:/^Last 30 days · Auto-posted/", GONE)?;
     app.press_ready("text:/WeChat.*Review/")?;
     app.wait_for("task-sheet >> text:Cafe")?;
     let draft = store::active(&db).unwrap().unwrap();
@@ -1471,15 +1479,20 @@ fn payment_notice_settings_require_system_access_and_explicit_opt_in() -> Result
     app.send_host_event("paymentNotices.statusChanged", status())?;
     app.wait_for("text:Running")?;
     app.wait_for("text:/^Review each payment/")?;
+    app.on_dialog(|_| nsh_testing::DialogAnswer::Press("Enable".into()));
+    app.press_ready("text:Auto-record known payments")?;
+    app.wait_for("text:/^Only confirmed accounts/")?;
     granted.store(false, Ordering::Relaxed);
     app.send_host_event("paymentNotices.statusChanged", status())?;
     app.wait_for("Permission required")?;
+    app.wait_for("text:/^No channel is running/")?;
     // A working second channel must not mask the revoked permission.
     app.send_host_event(
         "sms.statusChanged",
         json!({"available":true,"enabled":true,"permission_granted":true}),
     )?;
     app.wait_for("text:Running")?;
+    app.wait_for("text:/^Only confirmed accounts/")?;
     app.wait_for("text:Permission required")?;
     app.press_ready("label:Back")?;
     app.press_ready("id:settings-status >> label:Payment notifications, Permission required")?;

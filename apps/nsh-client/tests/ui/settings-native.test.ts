@@ -60,8 +60,9 @@ test("Unified native settings and connection details", async () => {
     await app.press("id:theme-option-iris");
     await app.press("label:Back");
     await reveal(app, "id:settings-scroll", 600);
-    await app.press("label:/^Version & updates, /");
+    await app.press("label:/^About NaviWealth, /");
     await app.waitFor("text:NaviWealth");
+    await app.waitFor("label:/^Diagnostics & logs/");
     await snap("updates");
     await app.press("label:Back");
   }

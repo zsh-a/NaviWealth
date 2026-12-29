@@ -39,8 +39,8 @@ test("the NSH updater drives automatic and manual checks and keeps the last succ
   };
   const app = await start(check);
   await app.press("label:Settings");
-  await app.waitFor("label:Version & updates, Update available");
-  await app.press("label:Version & updates, Update available");
+  await app.waitFor("label:About NaviWealth, Update available");
+  await app.press("label:About NaviWealth, Update available");
   await app.waitFor("text:A newer release, with notes worth reading.");
   await app.waitFor("text:Download update");
   expect(requests).toBe(1);
@@ -62,7 +62,7 @@ test("the NSH updater drives automatic and manual checks and keeps the last succ
   app.dispose();
   const reopened = await start(check, { "nw.1.updates": kept });
   await reopened.press("label:Settings");
-  await reopened.press("label:Version & updates, Update available");
+  await reopened.press("label:About NaviWealth, Update available");
   await reopened.waitFor("text:Download update");
   expect(requests).toBe(3);
 
@@ -97,7 +97,7 @@ test("only the chosen APK can download and Android installation needs a separate
     },
   );
   await app.press("label:Settings");
-  await app.press("label:Version & updates, Update available");
+  await app.press("label:About NaviWealth, Update available");
   expect(downloads).toBe(0);
   offer = { ...latest, version: "99.0.1", url: latest.url.replace("99.0.0", "99.0.1") };
   await app.press("Download update");
@@ -121,7 +121,7 @@ test("cancel prevents a late download completion from enabling installation", as
   });
   const app = await start(() => latest, {}, { downloadUpdate: () => pending });
   await app.press("label:Settings");
-  await app.press("label:Version & updates, Update available");
+  await app.press("label:About NaviWealth, Update available");
   await app.press("Download update");
   await app.waitFor("text:Cancel download");
   await app.waitFor("text:Downloading");
@@ -144,8 +144,8 @@ async function bridge(pending: boolean) {
   });
   await app.waitFor("label:Settings");
   await app.press("label:Settings");
-  await app.waitFor("label:Version & updates, Update available");
-  await app.press("label:Version & updates, Update available");
+  await app.waitFor("label:About NaviWealth, Update available");
+  await app.press("label:About NaviWealth, Update available");
   return app;
 }
 

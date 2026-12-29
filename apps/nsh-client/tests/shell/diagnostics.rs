@@ -55,6 +55,12 @@ fn diagnostics_page_reads_activity_and_opens_trace() -> Result<(), String> {
     });
     let mut app = Headless::start(config).unwrap();
     app.press_ready("label:Settings")?;
+    app.wait_for("id:settings-index")?;
+    assert!(!app.shows("label:/^Diagnostics & logs/"));
+    app.type_ready("id:settings-search", "diagnostics & logs")?;
+    app.wait_for("label:Diagnostics & logs, About NaviWealth")?;
+    app.clear_ready("id:settings-search")?;
+    app.press_ready("label:/^About NaviWealth, /")?;
     app.press_ready("label:/^Diagnostics & logs/")?;
     app.wait_for("Export report")?;
     let export = app.screen().layout("text:Export report")?.unwrap();

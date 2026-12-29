@@ -119,8 +119,6 @@ export const en: Readonly<Record<string, string>> = {
   zptj5v: "%{v} kcal left",
   // 最近记录
   "65xz29": "Recent records",
-  // 上周解读待生成
-  "1f0gaj3": "Last week's reading is ready to generate",
   // 全部
   q6w6ul: "All",
   // 描述餐食

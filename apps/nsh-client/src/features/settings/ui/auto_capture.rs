@@ -299,10 +299,12 @@ fn change_automatic(on: bool) {
 fn automatic_recording() -> impl IntoElement {
     view().gap_1()
         .child(bound_switch(automatic::enabled, change_automatic, || copy("Auto-record known payments", "自动入账").into()))
-        .child(note(|| if automatic::enabled() {
-            copy("Only confirmed accounts and merchant categories qualify. Possible duplicates and conflicts stay in review.", "仅自动记录账户和商户分类都已确认的付款。疑似重复或有冲突的凭证留待核对。")
+        .child(note(|| if automatic::enabled() && overview().running == 0 {
+            copy("No channel is running. Enable a channel or check its permissions.", "暂无运行中的渠道。请开启采集渠道或检查系统授权。")
+        } else if automatic::enabled() {
+            copy("Only confirmed accounts and merchant categories qualify. Conflicts and possible duplicates need review.", "仅自动记录账户和商户分类都已确认的付款。疑似重复或有冲突的凭证留待核对。")
         } else {
-            copy("Review each payment, or let confirmed accounts and merchant categories match automatically.", "当前逐笔核对。开启后，仅自动入账已确认账户和商户分类、无冲突且不重复的付款。")
+            copy("Review each payment, or turn on automatic recording for known accounts and merchants.", "当前逐笔核对。开启后，账户和商户分类都匹配的付款可自动入账。")
         }))
         .child(dynamic(|| automatic::last().map(|receipt| {
             let count = receipt.entries().len();
@@ -428,6 +430,7 @@ fn quality_summary(q: Quality, stats: Option<((usize, usize), Activity)>) -> imp
 }
 
 fn recent_receipts() -> impl IntoElement {
+    let expanded = signal(false);
     let stats = signal(None);
     let recent = signal(None::<Result<Vec<diagnostics::Event>, ()>>);
     let generation = std::rc::Rc::new(std::cell::Cell::new(0u64));
@@ -467,9 +470,6 @@ fn recent_receipts() -> impl IntoElement {
     });
     view()
         .gap_2()
-        .child(dynamic(move || {
-            stats.get().map(|(q, missing)| quality_summary(q, missing))
-        }))
         .child(dynamic(move || match recent.get() {
             None => None,
             Some(Ok(v)) if v.is_empty() => {
@@ -499,6 +499,22 @@ fn recent_receipts() -> impl IntoElement {
                 )
                 .into_element(),
             ),
+        }))
+        .child(dynamic(move || {
+            let (q, missing) = stats.get()?;
+            if missing.is_none() && q.last.is_none() {
+                return None;
+            }
+            Some(
+                crate::ui::surface::group().child(settings_kit::setting_details_row(
+                    Icon::Chart,
+                    || copy("Recording statistics", "入账统计"),
+                    || copy("Last 30 days", "近 30 天").into(),
+                    color::muted,
+                    expanded,
+                    quality_summary(q, missing),
+                )),
+            )
         }))
 }
 
@@ -698,9 +714,9 @@ pub fn auto_capture_page() -> NavPage {
                     )
                 },
             ))
+            .child(when(|| overview().available > 0, recent_receipts))
             .child(super::rules::group())
             .child(history::section())
-            .child(when(|| overview().available > 0, recent_receipts))
             .child(entry_list_row(
                 Icon::Pulse,
                 || copy("View capture diagnostics", "查看采集诊断"),
