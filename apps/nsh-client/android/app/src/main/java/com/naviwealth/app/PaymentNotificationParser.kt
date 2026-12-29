@@ -25,6 +25,10 @@ internal object PaymentNotificationParser {
     private val bareMoney = Regex("^$money$")
     private val successMoney = Regex("^(?:${completed.joinToString("|")})[：:，, ]*$money[。.]?$")
     private val paidSentence = Regex("^(?:您|你)?已(?:成功|自动)?(?:支付|付款|扣款|扣费)\\s*$money[。.]?$")
+    private val baitiaoSentence = Regex(
+        "^(?:您|你)?(?:于[0-9年月日:/ .-]{4,24})?(?:已成功|已|成功)?(?:使用|通过)?(?:京东)?白条(?:成功)?(?:消费|支付|付款)(?:成功)?[：:，, ]*$money[。.]?$",
+    )
+    private val completedSpend = Regex("^(?:您|你)?已(?:成功)?消费[：:，, ]*$money[。.]?$")
     private val merchantSentence = Regex("^(?:您|你)?已(?:成功)?向(.{1,80}?)(?:支付|付款)\\s*$money[。.]?$")
     private val merchantField = Regex("^(?:商户名称|商户全称|商户|交易对方|付款商户|扣款商户|收款方|商家名称|商家)\\s*[:：]\\s*(.{1,80})$")
     // Expand only an explicit field boundary. Never split a thousands separator
@@ -53,11 +57,9 @@ internal object PaymentNotificationParser {
     /** Explain rejection using only fixed codes, never source text or matched words. */
     fun extractOutcome(packageName: String, title: String, body: String, deliveryKey: String, postedAt: Instant,
         detailed: Boolean = true): Outcome {
-        val (source, heading, referenceField) = when (packageName) {
-            PaymentScreenExtractor.PACKAGE_ALIPAY -> Triple("alipay", "支付宝", "交易订单号")
-            PaymentScreenExtractor.PACKAGE_WECHAT -> Triple("wechat", "微信支付", "交易单号")
-            else -> return Outcome.Skipped("not_allowlisted")
-        }
+        val wallet = PaymentWallet.notification(packageName) ?: return Outcome.Skipped("not_allowlisted")
+        val source = wallet.source
+        val heading = wallet.heading
         // Attach only inspected rule decisions. Unreached checks stay absent,
         // while an exhaustive search without a match reports false.
         val details = if (detailed) mutableMapOf<String, Any>("parser" to source, "rule_version" to RULE_VERSION) else null
@@ -76,15 +78,25 @@ internal object PaymentNotificationParser {
                 (("优惠" in it || "立减" in it) && !discount.matches(it)) }
         ) return reject("blocked_pattern")
         val headingText = title.trim().removeSuffix("通知").removePrefix("$heading：").removePrefix("$heading:").trim()
-        val completedTitle = headingText in completed || headingText == "微信支付成功" && source == "wechat"
-        if (!completedTitle && headingText != heading && !(source == "wechat" && headingText == "微信支付凭证")) {
-            return reject("unsupported_title")
+        val jd = wallet == PaymentWallet.JD
+        if (jd && (JdPayment.blocked.containsMatchIn(title) || JdPayment.blocked.containsMatchIn(body))) {
+            return reject("blocked_pattern")
         }
-
-        var complete = completedTitle
+        val baitiao = jd && JdPayment.baitiaoTitle.matches(headingText)
+        var complete = headingText in completed || when (wallet) {
+            PaymentWallet.WECHAT -> headingText == "微信支付成功"
+            PaymentWallet.ALIPAY -> false
+            PaymentWallet.JD -> headingText == "京东支付成功" || baitiao && headingText.endsWith("成功")
+        }
+        val knownTitle = when (wallet) {
+            PaymentWallet.WECHAT -> headingText == "微信支付凭证" || headingText == heading
+            PaymentWallet.ALIPAY -> headingText == heading
+            PaymentWallet.JD -> baitiao || headingText in JdPayment.noticeTitles
+        }
+        if (!complete && !knownTitle) return reject("unsupported_title")
         if (complete) details?.set("status_marker_found", true)
         val merchants = mutableSetOf<String>()
-        var method: String? = null
+        var method: String? = if (baitiao) JdPayment.BAITIAO else null
         var hasDiscount = false
         var explicitTotal = false
         val amounts = mutableListOf<BigDecimal>()
@@ -97,7 +109,8 @@ internal object PaymentNotificationParser {
             if (description.matches(line) && !extraMoney.containsMatchIn(line)) continue
             val paymentMethod = methodField.matchEntire(line)
             if (paymentMethod != null) {
-                val value = paymentMethod.groupValues[1].trim()
+                val raw = paymentMethod.groupValues[1].trim()
+                val value = wallet.funding(raw)
                 if (value.isEmpty() || extraMoney.containsMatchIn(value) || method != null && method != value) {
                     return reject("invalid_fields")
                 }
@@ -120,7 +133,16 @@ internal object PaymentNotificationParser {
                 if (merchants.size > 1) return reject("ambiguous_merchant")
                 if (merchantPayment == null) continue
             }
-            val success = merchantPayment ?: successMoney.matchEntire(line) ?: paidSentence.matchEntire(line)
+            val credit = when {
+                baitiao -> baitiaoSentence.matchEntire(line) ?: completedSpend.matchEntire(line)
+                jd -> baitiaoSentence.matchEntire(line)
+                else -> null
+            }
+            if (credit != null) {
+                if (method != null && method != JdPayment.BAITIAO) return reject("invalid_fields")
+                method = JdPayment.BAITIAO
+            }
+            val success = credit ?: merchantPayment ?: successMoney.matchEntire(line) ?: paidSentence.matchEntire(line)
             val labelled = success ?: amountField.matchEntire(line)
             val match = labelled ?: bareMoney.matchEntire(line) ?: return reject("unsupported_line")
             if (labelled != null) explicitTotal = true
@@ -135,6 +157,7 @@ internal object PaymentNotificationParser {
             if (value <= BigDecimal.ZERO || value > BigDecimal("1000000")) return reject("invalid_amount")
             amounts.add(value.setScale(2))
         }
+        if (method != null) details?.set("method_found", true)
         val merchant = merchants.singleOrNull()
         details?.set("status_marker_found", complete)
         details?.set("amount_found", amounts.isNotEmpty())
@@ -146,13 +169,10 @@ internal object PaymentNotificationParser {
         val reference = "notice-" + UUID.nameUUIDFromBytes(
             "$packageName\n$deliveryKey\n${postedAt.toEpochMilli()}".toByteArray(Charsets.UTF_8),
         ).toString().replace("-", "")
-        val receipt = mutableListOf(
-            heading, "交易类型：商户消费", "交易状态：支付成功",
-            "通知时间：${postedAt.atZone(ZoneId.systemDefault()).format(dateFormat)}",
-            "实付金额：¥${total.toPlainString()}", "$referenceField：$reference",
+        val receipt = wallet.receipt(
+            "支付成功", postedAt.atZone(ZoneId.systemDefault()).format(dateFormat),
+            total.toPlainString(), reference, merchant, method, observed = true,
         )
-        merchant?.let { receipt.add("交易对方：$it") }
-        method?.let { receipt.add("支付方式：$it") }
-        return Outcome.Captured(Evidence(source, reference, receipt.joinToString("\n")), details?.toMap().orEmpty())
+        return Outcome.Captured(Evidence(source, reference, receipt), details?.toMap().orEmpty())
     }
 }

@@ -391,6 +391,7 @@ pub(super) fn edit_row(
     let source = if d.receipt_batch {
         match provider.key() {
             "bank-sms" => tr::copy("Bank SMS", "银行短信"),
+            "jd" => tr::copy("JD Pay", "京东支付"),
             "alipay" => tr::copy("Alipay", "支付宝"),
             "wechat" => tr::copy("WeChat Pay", "微信支付"),
             _ => tr::copy("New receipt", "本次凭证"),

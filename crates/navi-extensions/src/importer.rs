@@ -22,6 +22,7 @@ pub const BUNDLED_IMPORT_CANDIDATES: usize = 100_000;
 #[serde(rename_all = "kebab-case")]
 pub enum ImportSource {
     Alipay,
+    Jd,
     Wechat,
     CmbCredit,
     Ccb,

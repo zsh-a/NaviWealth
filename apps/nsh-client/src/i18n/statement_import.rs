@@ -60,6 +60,7 @@ pub fn confirm_title(count: usize) -> String {
 }
 pub fn provider_name(provider_key: &str) -> String {
     match provider_key {
+        "jd" => copy("JD Pay", "京东支付").into(),
         "alipay" => copy("Alipay", "支付宝").into(),
         "wechat" => copy("WeChat Pay", "微信支付").into(),
         "ccb" => copy("CCB debit card", "建行储蓄卡").into(),

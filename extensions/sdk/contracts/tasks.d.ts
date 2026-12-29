@@ -3,7 +3,14 @@ import type { Scalar, Storage, Txn } from "./scope";
 import type { PrivateOperation, Suggestion } from "./services";
 
 // Statement imports, enrichments, hooks, and assistant tools.
-export type ImportSource = "alipay" | "wechat" | "cmb-credit" | "ccb" | "bank-sms" | "generic";
+export type ImportSource =
+  | "alipay"
+  | "wechat"
+  | "jd"
+  | "cmb-credit"
+  | "ccb"
+  | "bank-sms"
+  | "generic";
 export interface ImportFile {
   name: string;
   text: string;

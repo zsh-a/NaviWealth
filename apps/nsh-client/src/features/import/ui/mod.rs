@@ -679,6 +679,7 @@ fn receipt_body(
 
 fn provider_title(provider: &Provider) -> String {
     match provider.key() {
+        "jd" => tr::copy("JD Pay receipts", "京东支付凭证"),
         "alipay" => tr::copy("Alipay statement", "支付宝账单"),
         "wechat" => tr::copy("WeChat Pay statement", "微信支付账单"),
         "ccb" => tr::copy("CCB debit card statement", "建行储蓄卡账单"),
@@ -698,7 +699,11 @@ fn mapped_account(draft: &Draft, provider: &Provider, method: &str) -> Option<Ac
 }
 
 fn method_purpose(provider: &Provider, method: &str) -> Option<AccountPurpose> {
-    if provider.key() == "cmb-credit" || method.contains("信用卡") || method.contains("花呗") {
+    if provider.key() == "cmb-credit"
+        || method.contains("信用卡")
+        || method.contains("花呗")
+        || matches!(method, "白条" | "京东白条" | "白条分期")
+    {
         Some(AccountPurpose::Credit)
     } else if method.contains("储蓄卡") || method.contains("借记卡") {
         Some(AccountPurpose::Bank)

@@ -28,6 +28,7 @@ pub enum Provider {
 #[serde(rename_all = "kebab-case")]
 pub enum CanonicalSource {
     Alipay,
+    Jd,
     Wechat,
     CmbCredit,
     Ccb,
@@ -36,9 +37,17 @@ pub enum CanonicalSource {
 }
 
 impl CanonicalSource {
+    /// Wallet sources can supply both order IDs and transient observations.
+    pub fn wallet(key: &str) -> Option<Self> {
+        [Self::Alipay, Self::Wechat, Self::Jd]
+            .into_iter()
+            .find(|source| source.key() == key)
+    }
+
     pub fn key(self) -> &'static str {
         match self {
             Self::Alipay => "alipay",
+            Self::Jd => "jd",
             Self::Wechat => "wechat",
             Self::CmbCredit => "cmb-credit",
             Self::Ccb => "ccb",

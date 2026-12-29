@@ -16,9 +16,9 @@ All four checks are open. Start by exporting the data before the signed upgrade.
 
 Check each [channel](architecture/android/capture.md) with consent granted, denied, revoked and switched off. Check delivery with the activity closed, drain on resume, notification taps and review against other channels and a later statement.
 
-- **Accessibility:** use real WeChat Pay and Alipay success and detail screens, including merchant-scanned codes.
+- **Accessibility:** use real WeChat Pay, Alipay and JD shopping success and detail screens, including merchant-scanned codes.
 - **SMS:** verify the signed install is eligible for receive-SMS permission, test supported bank formats and confirm manual sharing works without permission.
-- **Notifications:** reconnect the service. Check actual deductions, renewals, transit and payment-code notices, observed-time labels and rejection of reminders, refunds and unsupported notices.
+- **Notifications:** reconnect the service. Check JD Finance and JD shopping Baitiao purchases against card purchases, repayments, refunds and limit reminders. Check actual deductions, renewals, transit and payment-code notices, observed-time labels and rejection of reminders, refunds and unsupported notices.
 - **Automatic posting:** verify the separate switch starts off. Teach an account and merchant category. Of a new matching payment, an unknown merchant and a possible duplicate, only the first should post. Undo returns it to review without posting again on resume. Disabling the switch or restoring a backup stops automatic writes.
 
 ### Reminders

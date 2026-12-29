@@ -146,7 +146,7 @@ pub(super) fn snapshot(patch: &Patch) -> Result<State, String> {
                 })
                 && !matches!(
                     p.as_str(),
-                    "wechat" | "alipay" | "cmb-credit" | "ccb" | "bank-sms" | "generic"
+                    "wechat" | "alipay" | "jd" | "cmb-credit" | "ccb" | "bank-sms" | "generic"
                 )
             {
                 return Err("unknown_provider".into());

@@ -360,7 +360,9 @@ pub(super) fn review_body(
     let header = if single_receipt {
         let row = &rows[0];
         let source = match provider.key() {
-            key @ ("wechat" | "alipay") => tr::provider_name(key),
+            key if navi_finance::statement::CanonicalSource::wallet(key).is_some() => {
+                tr::provider_name(key)
+            }
             _ => provider_title(provider),
         };
         view()

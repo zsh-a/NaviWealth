@@ -22,7 +22,7 @@ import java.util.concurrent.Executors
 
 /**
  * Local-only Android AccessibilityService that observes only allowlisted
- * payment apps (WeChat and Alipay) when the owner has explicitly enabled both
+ * payment apps when the owner has explicitly enabled both
  * the system service and NaviWealth's in-app toggle.
  *
  * Extracted receipts are written atomically to the app-private spool
@@ -424,7 +424,7 @@ class PaymentAccessibilityService : AccessibilityService() {
             CHANNEL_NAME,
             NotificationManager.IMPORTANCE_LOW,
         ).apply {
-            description = "微信支付与支付宝自动采集到新交易时的本地提醒"
+            description = "自动采集到新付款时的本地提醒"
             setShowBadge(true)
         }
         manager.createNotificationChannel(channel)

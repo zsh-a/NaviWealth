@@ -5,11 +5,7 @@ import android.os.SystemClock
 
 /** Fixed diagnostic vocabulary; never passes receipt text or references to the logger. */
 internal object PaymentDiagnostics {
-    fun source(packageName: String): String? = when (packageName) {
-        PaymentScreenExtractor.PACKAGE_WECHAT -> "wechat"
-        PaymentScreenExtractor.PACKAGE_ALIPAY -> "alipay"
-        else -> null
-    }
+    fun source(packageName: String): String? = PaymentWallet.notification(packageName)?.source
 
     fun persist(
         context: Context,

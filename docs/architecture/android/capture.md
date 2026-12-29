@@ -29,7 +29,7 @@ Every channel requires its own in-app switch and Android grant. When a channel i
 
 ### Payment screens
 
-The accessibility service subscribes only to WeChat and Alipay. Switching it off removes window subscriptions. Coalesce layout events, allow one settling retry and bound traversal. Skip oversized trees, password fields, editable content and inactive windows. Keep only a short-lived fingerprint to avoid parsing identical snapshots repeatedly.
+The accessibility service subscribes only to WeChat, Alipay and the JD shopping app. Switching it off removes window subscriptions. Coalesce layout events, allow one settling retry and bound traversal. Skip oversized trees, password fields, editable content and inactive windows. Keep only a short-lived fingerprint to avoid parsing identical snapshots repeatedly.
 
 During a WeChat QR payment, refresh an empty active root once and recheck the active application window if needed. Split a multiline result only when another node identifies a result action or bill detail. An empty window alone never produces a receipt.
 
@@ -39,7 +39,9 @@ Accept completed payment or bill-detail screens. Prefer the actual paid amount o
 
 On Android 8.1+, the system grant covers notifications broadly. The listener checks the package allowlist before reading content. It does not fetch history, poll or dismiss notifications.
 
-Accept fresh, supported WeChat Pay or Alipay CNY purchase, deduction and renewal notices with one positive amount. Reject reminders, failures, refunds, income, verification codes, group summaries, messages and ambiguous text. Keep an explicit merchant and payment method. A labelled discount is not the paid amount; require an explicit total alongside it. Product descriptions, timestamps and navigation hints never supply a merchant or account. A WeChat notice can request one rate-limited scan if that wallet was observed in the last ten seconds and no scan is pending. Only the package name crosses services. The delivery ID identifies a callback, not a transaction. Label the observed time for review; the actual payment time and account may differ.
+Accept fresh, supported WeChat Pay, Alipay, JD shopping or JD Finance CNY purchase, deduction and renewal notices with one positive amount. Reject reminders, failures, refunds, income, verification codes, group summaries, messages and ambiguous text. Keep an explicit merchant and payment method. A labelled discount is not the paid amount; require an explicit total alongside it. Product descriptions, timestamps and navigation hints never supply a merchant or account. A WeChat notice can request one rate-limited scan if that wallet was observed in the last ten seconds and no scan is pending. Only the package name crosses services. The delivery ID identifies a callback, not a transaction. Label the observed time for review; the actual payment time and account may differ.
+
+Both JD apps share the `jd` wallet. JD Finance is notification-only. Require explicit Baitiao funding evidence; do not infer a merchant from a product card or a wallet from the shopping app. Reject repayments, refunds, credit limits and per-installment amounts. A later screen and a notice with different identifiers are candidates for comparison, not proof of identity.
 
 ### Bank SMS
 

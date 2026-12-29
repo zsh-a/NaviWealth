@@ -32,7 +32,9 @@ pub(super) struct Evidence {
 
 pub(super) fn identity(report: &Report) -> Result<(&str, &str), Error> {
     let identity = linked_identity(report)?;
-    if !matches!(identity.0, "wechat" | "alipay" | "bank-sms") || report.rows[0].line != Some(1) {
+    if (identity.0 != "bank-sms" && CanonicalSource::wallet(identity.0).is_none())
+        || report.rows[0].line != Some(1)
+    {
         return Err(Error::Invalid("not a captured payment"));
     }
     Ok(identity)
@@ -43,7 +45,7 @@ pub(super) fn identity(report: &Report) -> Result<(&str, &str), Error> {
 pub(super) fn linked_identity(report: &Report) -> Result<(&str, &str), Error> {
     report.check_external().map_err(Error::Invalid)?;
     if !matches!(&report.provider, Provider::Extension(parser)
-        if matches!(parser.source, Some(CanonicalSource::Wechat | CanonicalSource::Alipay | CanonicalSource::BankSms | CanonicalSource::Ccb | CanonicalSource::CmbCredit)))
+        if parser.source.is_some_and(|source| source != CanonicalSource::Generic))
         || report.rows.len() != 1
         || !report.issues.is_empty()
     {
@@ -116,6 +118,7 @@ pub fn is_observation(provider: &str, reference: &str) -> bool {
     let prefix = match provider {
         "alipay" => "auto-ali-result-",
         "wechat" => "auto-wx-result-",
+        "jd" => "auto-jd-result-",
         _ => return false,
     };
     reference.starts_with(prefix)
@@ -232,7 +235,7 @@ fn enqueue_inner(
     if let Some((body, related_trace)) = existing {
         let old: Report = serde_json::from_str(&body)?;
         return if old.rows == report.rows
-            || (matches!(provider, "alipay" | "wechat")
+            || (CanonicalSource::wallet(provider).is_some()
                 && !row.is_payment_notice()
                 && old.rows[0].amount == row.amount)
         {

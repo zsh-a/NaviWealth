@@ -70,7 +70,7 @@ internal object DiagnosticVocabulary {
         "keyboard.frames", "keyboard.late_frames", "keyboard.worst_frame", "keyboard.refresh_interval",
         "keyboard.height_changes", "keyboard.window_changes", "keyboard.inset_changes",
     )
-    val sources = setOf("wechat", "alipay", "bank-sms", "bank_sms")
+    val sources = setOf("wechat", "alipay", "jd", "bank-sms", "bank_sms")
     private val tracePattern = Regex("^[a-f0-9]{32}$")
     fun validTrace(value: String) = tracePattern.matches(value)
     fun newTrace() = UUID.randomUUID().toString().replace("-", "")
@@ -151,8 +151,9 @@ internal object DiagnosticDetails {
         "enabled", "permission_granted", "connected", "extras_present", "title_present", "body_present")
     private val counts = setOf("nodes_visited", "text_entries", "rule_version")
     private val durations = setOf("queue_delay_ms", "collect_duration_ms")
-    private val parsers = setOf("wechat", "alipay", "wechat.payment_result", "wechat.bill_detail",
-        "alipay.payment_result", "alipay.bill_detail")
+    private val parsers = PaymentWallet.entries.flatMap { wallet ->
+        listOf(wallet.source, "${wallet.source}.payment_result", "${wallet.source}.bill_detail")
+    }.toSet()
     private val counters = setOf("dropped", "suppressed", "callbacks", "allowlisted_callbacks", "disabled_callbacks")
     private val model = Regex("^[A-Za-z0-9 ._()/+-]{1,64}$")
     fun validModel(value: String) = model.matches(value)

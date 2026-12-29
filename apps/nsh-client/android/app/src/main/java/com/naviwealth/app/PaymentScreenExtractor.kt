@@ -7,7 +7,7 @@ import java.time.format.DateTimeFormatter
 
 /**
  * Pure extractor that turns Android Accessibility text nodes from allowlisted
- * payment apps (WeChat Pay and Alipay) into canonical receipt text matching
+ * payment apps into canonical receipt text matching
  * `extensions/statement-importers/src/receipt.ts`.
  *
  * Supports:
@@ -20,8 +20,8 @@ import java.time.format.DateTimeFormatter
  * and ambiguous screens. Never retains or logs raw screen text.
  */
 internal object PaymentScreenExtractor {
-    const val PACKAGE_WECHAT = "com.tencent.mm"
-    const val PACKAGE_ALIPAY = "com.eg.android.AlipayGphone"
+    val PACKAGE_WECHAT = PaymentWallet.WECHAT.screenPackage
+    val PACKAGE_ALIPAY = PaymentWallet.ALIPAY.screenPackage
 
     private const val MAX_NODES = 320
     private const val MAX_FIELD_LEN = 256
@@ -65,10 +65,10 @@ internal object PaymentScreenExtractor {
     private val PAYEE_KEYS = setOf("交易对方", "商户全称", "收款方", "收款方全称", "商户名称", "商家名称", "商户", "商家")
     private val GOODS_KEYS = setOf("商品", "商品说明")
     private val WECHAT_REF_KEYS = setOf("交易单号", "转账单号")
-    private val ALIPAY_REF_KEYS = setOf("交易订单号", "订单号", "流水号", "账单编号")
+    private val ORDER_REF_KEYS = setOf("交易订单号", "订单号", "流水号", "账单编号")
 
     private val ALL_KNOWN_KEYS = STATUS_KEYS + TIME_KEYS + AMOUNT_KEYS + METHOD_KEYS +
-        PAYEE_KEYS + GOODS_KEYS + WECHAT_REF_KEYS + ALIPAY_REF_KEYS +
+        PAYEE_KEYS + GOODS_KEYS + WECHAT_REF_KEYS + ORDER_REF_KEYS +
         NON_PAID_AMOUNT_KEYS + setOf("交易类型", "商户单号", "商家订单号", "账单分类", "标签和备注", "账单管理", "账单详情", "全部账单", "消费记录", "收支明细")
 
     private val PROMO_KEYWORDS = listOf("立减", "优惠", "满减", "抵扣", "积分", "红包", "奖励", "抽奖", "返现", "折扣")
@@ -119,7 +119,7 @@ internal object PaymentScreenExtractor {
     }
 
     fun isAllowlistedPackage(packageName: String?): Boolean =
-        packageName == PACKAGE_WECHAT || packageName == PACKAGE_ALIPAY
+        PaymentWallet.screen(packageName) != null
 
     fun extract(
         packageName: String?,
@@ -133,14 +133,9 @@ internal object PaymentScreenExtractor {
         now: ZonedDateTime = ZonedDateTime.now(),
         decision: Decision? = null,
     ): Outcome {
-        val source = when (packageName) {
-            PACKAGE_WECHAT -> "wechat"
-            PACKAGE_ALIPAY -> "alipay"
-            else -> return Outcome.Skipped("not_allowlisted")
-        }
+        val wallet = PaymentWallet.screen(packageName) ?: return Outcome.Skipped("not_allowlisted")
+        val source = wallet.source
         decision?.select(source)
-        val heading = if (source == "wechat") "微信支付" else "支付宝"
-        val refKey = if (source == "wechat") "交易单号" else "交易订单号"
 
         if (rawNodes.size > MAX_NODES) return Outcome.Skipped("tree_limit")
         // A WeChat result card can expose its entire summary in one description.
@@ -164,7 +159,21 @@ internal object PaymentScreenExtractor {
         if (nodes.any { it in REJECT_EXACT }) return Outcome.Skipped("rejected_screen")
         if (nodes.any { it in SENSITIVE_TEXT }) return Outcome.Skipped("sensitive_screen")
 
-        val fields = parseFields(nodes)
+        val fields = parseFields(nodes, wallet) ?: return Outcome.Skipped("rejected_screen")
+        if (wallet == PaymentWallet.JD) {
+            if (nodes.any(JdPayment.blocked::containsMatchIn)) return Outcome.Skipped("rejected_screen")
+            // Shopping pages also contain prices, product cards and payment ads.
+            // Require a structured receipt field or an explicit paid total.
+            if (fields.keys.none { it in METHOD_KEYS || it in PAID_AMOUNT_KEYS || it in ORDER_REF_KEYS }) {
+                return Outcome.Skipped("rejected_screen")
+            }
+            if (METHOD_KEYS.mapNotNull(fields::get).distinct().size > 1 ||
+                PAYEE_KEYS.mapNotNull(fields::get).distinct().size > 1
+            ) return Outcome.Skipped("rejected_screen")
+            if (PAID_AMOUNT_KEYS.mapNotNull(fields::get).map(::parseCurrencyOrPlainMinor).distinct().size > 1) {
+                return Outcome.Skipped("ambiguous_amount")
+            }
+        }
 
         // If an explicit status field exists, it must indicate completed payment.
         val explicitStatus = firstField(fields, STATUS_KEYS)
@@ -174,7 +183,7 @@ internal object PaymentScreenExtractor {
         }
 
         // Strategy 1: Bill Detail screen (exact timestamp + exact or collapsed reference).
-        val billOutcome = extractBillDetail(source, heading, refKey, nodes, fields, explicitStatus, decision)
+        val billOutcome = extractBillDetail(wallet, nodes, fields, explicitStatus, decision)
         if (billOutcome is Outcome.Captured) return billOutcome
 
         // A historical detail must retain its real payment time, never fall back to now.
@@ -183,21 +192,19 @@ internal object PaymentScreenExtractor {
         if (billDetail || TIME_KEYS.any { it in fields }) return billOutcome
 
         // Strategy 2: Immediate Payment Success screen (seamless capture on pay).
-        return extractPaymentSuccess(source, heading, refKey, nodes, fields, now, decision)
+        return extractPaymentSuccess(wallet, nodes, fields, now, decision)
     }
 
     private fun extractBillDetail(
-        source: String,
-        heading: String,
-        refKey: String,
+        wallet: PaymentWallet,
         nodes: List<String>,
         fields: Map<String, String>,
         explicitStatus: String?,
         decision: Decision?,
     ): Outcome {
-        decision?.select("$source.bill_detail")
+        decision?.select("${wallet.source}.bill_detail")
         // Alipay bill detail often displays "交易成功" directly under the amount without a "当前状态" label.
-        val resolvedStatus = explicitStatus ?: nodes.firstOrNull { it in SUCCESS_STATUSES }
+        val resolvedStatus = explicitStatus ?: nodes.firstOrNull { it in SUCCESS_STATUSES || wallet == PaymentWallet.JD && it in JdPayment.successTitles }
         decision?.statusMarkerFound = resolvedStatus != null
         if (resolvedStatus == null) return Outcome.Skipped("no_status")
 
@@ -211,28 +218,29 @@ internal object PaymentScreenExtractor {
         decision?.amountFound = amountMinor != null
         if (amountMinor == null) return Outcome.Skipped("no_amount")
 
-        val payee = sanitizeOptionalField(
+        val merchant = if (wallet == PaymentWallet.JD) {
+            firstField(fields, PAYEE_KEYS)
+        } else {
             firstField(fields, setOf("交易对方", "商户名称", "收款方"))
                 ?: findBillHeaderPayee(nodes)
                 ?: firstField(fields, PAYEE_KEYS)
-                ?: firstField(fields, GOODS_KEYS),
-        )
+                ?: firstField(fields, GOODS_KEYS)
+        }
+        val payee = sanitizeOptionalField(merchant)
         decision?.merchantFound = payee != null
         val method = sanitizeOptionalField(firstField(fields, METHOD_KEYS))
         val statusText = if (resolvedStatus == "交易成功") "交易成功" else "支付成功"
 
-        val exactRef = orderReference(source, fields)
+        val exactRef = orderReference(wallet.source, fields)
         val reference = exactRef ?: run {
-            val prefix = if (source == "wechat") "wx" else "ali"
+            val prefix = wallet.prefix
             val compactTime = timestamp.filter { it.isDigit() }
             val hash = shortHash("$prefix|bill|$compactTime|$amountMinor|${payee.orEmpty()}")
             "auto-$prefix-$compactTime-$amountMinor-$hash"
         }
 
         val built = buildReceipt(
-            source = source,
-            heading = heading,
-            refKey = refKey,
+            wallet = wallet,
             status = statusText,
             timestamp = timestamp,
             amountMinor = amountMinor,
@@ -244,19 +252,18 @@ internal object PaymentScreenExtractor {
     }
 
     private fun extractPaymentSuccess(
-        source: String,
-        heading: String,
-        refKey: String,
+        wallet: PaymentWallet,
         nodes: List<String>,
         fields: Map<String, String>,
         now: ZonedDateTime,
         decision: Decision?,
     ): Outcome {
-        decision?.select("$source.payment_result")
+        decision?.select("${wallet.source}.payment_result")
         val hasResultAction = nodes.any { it in RESULT_ACTIONS }
         val markerIndex = nodes.indices.firstOrNull { index ->
             val node = nodes[index]
-            node in SUCCESS_MARKERS || (hasResultAction && node == "交易成功") ||
+            node in SUCCESS_MARKERS || (wallet == PaymentWallet.JD && node in JdPayment.successTitles) ||
+                (hasResultAction && node == "交易成功") ||
                 mergedSuccessAmount(index, node, hasResultAction) != null
         }
         decision?.statusMarkerFound = markerIndex != null
@@ -273,22 +280,20 @@ internal object PaymentScreenExtractor {
         val amountIndex = amounts.first().index
 
         val payee = sanitizeOptionalField(
-            firstField(fields, PAYEE_KEYS) ?: findSuccessPayee(nodes, markerIndex, amountIndex),
+            firstField(fields, PAYEE_KEYS) ?: (if (wallet == PaymentWallet.JD) null else findSuccessPayee(nodes, markerIndex, amountIndex)),
         )
         decision?.merchantFound = payee != null
         val method = sanitizeOptionalField(firstField(fields, METHOD_KEYS))
 
         val timestamp = now.format(TIME_FMT)
-        val prefix = if (source == "wechat") "wx" else "ali"
-        val exactRef = orderReference(source, fields)
+        val prefix = wallet.prefix
+        val exactRef = orderReference(wallet.source, fields)
         // This ID identifies one observation, not a two-minute payment bucket.
         // A later purchase of the same amount must be able to enter the queue.
         val reference = exactRef ?: "auto-$prefix-result-${now.toEpochSecond()}-$amountMinor"
 
         val built = buildReceipt(
-            source = source,
-            heading = heading,
-            refKey = refKey,
+            wallet = wallet,
             status = "支付成功",
             timestamp = timestamp,
             amountMinor = amountMinor,
@@ -300,9 +305,7 @@ internal object PaymentScreenExtractor {
     }
 
     private fun buildReceipt(
-        source: String,
-        heading: String,
-        refKey: String,
+        wallet: PaymentWallet,
         status: String,
         timestamp: String,
         amountMinor: Long,
@@ -313,21 +316,11 @@ internal object PaymentScreenExtractor {
         if (amountMinor <= 0L || amountMinor > MAX_AMOUNT_MINOR) return null
         if (!REF_PATTERN.matches(reference)) return null
         val amountText = formatYuan(amountMinor)
-        val lines = mutableListOf(
-            heading,
-            "交易类型：商户消费",
-            "交易状态：$status",
-            "支付时间：$timestamp",
-            "实付金额：¥$amountText",
-            "$refKey：$reference",
-        )
-        if (!payee.isNullOrEmpty()) lines += "交易对方：$payee"
-        if (!method.isNullOrEmpty()) lines += "支付方式：$method"
-        val canonical = lines.joinToString("\n")
+        val canonical = wallet.receipt(status, timestamp, amountText, reference, payee, method, observed = false)
         if (canonical.length >= 4000) return null
         return ExtractedReceipt(
-            source = source,
-            heading = heading,
+            source = wallet.source,
+            heading = wallet.heading,
             amountMinor = amountMinor,
             amountText = "¥$amountText",
             payee = payee,
@@ -337,40 +330,33 @@ internal object PaymentScreenExtractor {
     }
 
     private fun orderReference(source: String, fields: Map<String, String>): String? =
-        firstField(fields, if (source == "wechat") WECHAT_REF_KEYS else ALIPAY_REF_KEYS)
+        firstField(fields, if (source == "wechat") WECHAT_REF_KEYS else ORDER_REF_KEYS)
             ?.replace(" ", "")
             ?.takeIf { REF_PATTERN.matches(it) }
 
-    private fun parseFields(nodes: List<String>): Map<String, String> {
+    private fun parseFields(nodes: List<String>, wallet: PaymentWallet): Map<String, String>? {
         val fields = LinkedHashMap<String, String>()
         var i = 0
         while (i < nodes.size) {
-            val node = nodes[i]
+            val node = nodes[i++]
+            if (wallet == PaymentWallet.JD && node in JdPayment.successTitles && "白条" in node) {
+                if (fields.putIfAbsent("支付方式", JdPayment.BAITIAO)?.let { it != JdPayment.BAITIAO } == true) return null
+            }
             val inline = INLINE_KV.matchEntire(node)
-            if (inline != null) {
-                val key = inline.groupValues[1].trim()
-                val value = inline.groupValues[2].trim()
-                if (key in ALL_KNOWN_KEYS) {
-                    if (value.isNotEmpty()) {
-                        fields.putIfAbsent(key, value)
-                        i++
-                        continue
-                    } else if (i + 1 < nodes.size && nodes[i + 1] !in ALL_KNOWN_KEYS) {
-                        fields.putIfAbsent(key, nodes[i + 1])
-                        i += 2
-                        continue
-                    }
-                }
+            val key = inline?.groupValues?.get(1)?.trim() ?: node
+            if (key !in ALL_KNOWN_KEYS) continue
+            var value = inline?.groupValues?.get(2)?.trim().orEmpty()
+            if (value.isEmpty()) {
+                val next = nodes.getOrNull(i) ?: continue
+                if (next in ALL_KNOWN_KEYS || INLINE_KV.matchEntire(next)?.groupValues?.get(1)?.trim() in ALL_KNOWN_KEYS) continue
+                value = next
+                i++
             }
-            if (node in ALL_KNOWN_KEYS && i + 1 < nodes.size) {
-                val next = nodes[i + 1]
-                if (next !in ALL_KNOWN_KEYS && INLINE_KV.matchEntire(next)?.groupValues?.get(1)?.trim() !in ALL_KNOWN_KEYS) {
-                    fields.putIfAbsent(node, next)
-                    i += 2
-                    continue
-                }
-            }
-            i++
+            if (key in METHOD_KEYS) value = wallet.funding(value)
+            val previous = fields.putIfAbsent(key, value)
+            if (previous != null && previous != value && wallet == PaymentWallet.JD &&
+                (key in METHOD_KEYS || key in AMOUNT_KEYS || key in PAYEE_KEYS || key in STATUS_KEYS)
+            ) return null
         }
         return fields
     }

@@ -149,6 +149,10 @@ test("payment notifications retain observed time and local evidence identity", a
   const parse = (text) => module.parseStatement({ name: "payment-receipt.txt", text });
   const report = parse(text);
   assert.equal(report.source, "alipay");
+  const jd = parse(text.replace("支付宝", "京东支付") + "\n支付方式：京东白条");
+  assert.equal(jd.source, "jd");
+  assert.equal(jd.rows[0].payment_method, "京东白条");
+  assert.equal(jd.rows[0].amount_minor, "-1850");
   assert.equal(report.rows[0].amount_minor, "-1850");
   assert.equal(report.rows[0].date, "2026-12-10T09:00:00");
   assert.equal(report.rows[0].reference, reference);

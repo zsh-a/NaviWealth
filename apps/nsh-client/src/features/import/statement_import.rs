@@ -489,10 +489,8 @@ async fn enqueue(
     }
     let (report, _lease) = parsed?;
     let source = match report.provider.key() {
-        "wechat" => Some("wechat"),
-        "alipay" => Some("alipay"),
         "bank-sms" => Some("bank-sms"),
-        _ => None,
+        key => CanonicalSource::wallet(key).map(CanonicalSource::key),
     };
     let capture = matches!(delivery, Delivery::Capture(_));
     let inserted = db::with(|c| -> Result<_, repository::Error> {
@@ -849,6 +847,7 @@ fn external_report(
             version,
             match source {
                 ImportSource::Alipay => CanonicalSource::Alipay,
+                ImportSource::Jd => CanonicalSource::Jd,
                 ImportSource::Wechat => CanonicalSource::Wechat,
                 ImportSource::Ccb => CanonicalSource::Ccb,
                 ImportSource::CmbCredit => CanonicalSource::CmbCredit,

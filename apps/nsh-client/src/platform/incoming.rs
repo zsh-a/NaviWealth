@@ -42,7 +42,7 @@ const STATEMENTS: [&str; 3] = ["csv", "xlsx", "txt"];
 fn receipt_text(text: &str) -> bool {
     matches!(
         text.lines().next(),
-        Some("微信支付" | "支付宝" | "银行短信")
+        Some("微信支付" | "支付宝" | "京东支付" | "银行短信")
     ) && text
         .lines()
         .skip(1)

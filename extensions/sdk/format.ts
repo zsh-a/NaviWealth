@@ -130,6 +130,8 @@ export function sourceName(source: NaviExtension.RecordOrigin): string {
       switch (source.detail) {
         case "alipay":
           return tr("支付宝");
+        case "jd":
+          return chinese() ? "京东支付" : "JD Pay";
         case "wechat":
           return tr("微信支付");
         case "ccb":

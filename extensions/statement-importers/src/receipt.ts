@@ -42,8 +42,14 @@ function readFields(lines: string[], accepted: Set<string>, maxLength: number) {
   return fields;
 }
 
-// A rejected receipt is a completed parse. Throw only on execution failure.
-function malformed(source: "bank-sms" | "wechat" | "alipay"): NaviExtension.ImportReport {
+type Source = NonNullable<NaviExtension.ImportReport["source"]>;
+const wallets = new Map<string, Source>([
+  ["微信支付", "wechat"],
+  ["支付宝", "alipay"],
+  ["京东支付", "jd"],
+]);
+
+function malformed(source: Source): NaviExtension.ImportReport {
   return { source, rows: [], issues: [{ line: 1, code: "malformed-row" }], candidate_count: 1 };
 }
 
@@ -105,7 +111,7 @@ export function parseReceipt(text: string): NaviExtension.ImportReport | undefin
   if (lines[0] === "银行短信") {
     return parseBankSms(lines);
   }
-  const source = lines[0] === "微信支付" ? "wechat" : lines[0] === "支付宝" ? "alipay" : undefined;
+  const source = wallets.get(lines[0]);
   if (!source) {
     return undefined;
   }

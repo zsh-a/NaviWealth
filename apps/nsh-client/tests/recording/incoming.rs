@@ -1145,6 +1145,70 @@ fn wechat_notices_need_their_own_complete_rules_or_owner_review() -> Result<(), 
 }
 
 #[test]
+fn jd_baitiao_posts_only_with_exact_rules_and_checks_later_screen() -> Result<(), String> {
+    use navi_finance::{
+        account::{Account, defaults},
+        import::{Rules, receipts},
+        repository,
+        statement::{CanonicalSource, ExtensionProvider, Provider},
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let db = prepared_db(dir.path());
+    let provider = Provider::Extension(ExtensionProvider::canonical(
+        "statement-importers",
+        "基础账单导入".into(),
+        "1.0.2".into(),
+        CanonicalSource::Jd,
+    )?);
+    let credit = Account::parse("负债:京东白条").unwrap();
+    let mut rules = Rules::default();
+    rules.remember_method(provider, "京东白条", credit.clone());
+    rules.remember_payee("Tea", defaults::expense("餐饮"));
+    repository::save_rules(&db, &rules).unwrap();
+    db.execute("INSERT INTO device_auto_record VALUES(1)", [])
+        .unwrap();
+    let (mut app, _) = start_in(Some(dir.path()), account(true), None);
+    app.wait_for("id:native-today-overview")?;
+    let spool = dir.path().join("naviwealth-auto-receipts-v1");
+    std::fs::create_dir_all(&spool).unwrap();
+    let proof = |id: &str, time: &str, method: &str, amount: &str| {
+        let path = spool.join(format!("{id}.txt"));
+        write_receipt(
+            &path,
+            format!(
+                "京东支付\n交易类型：商户消费\n交易状态：支付成功\n{time}时间：{} 12:34:15\n实付金额：¥{amount}\n交易订单号：{id}\n交易对方：Tea{method}",
+                today()
+            ),
+        );
+        json!({"path":path})
+    };
+    let method = "\n支付方式：京东白条";
+    app.send_host_event(
+        "accessibility.receipts",
+        json!({"files":[
+            proof("notice-0123456789abcdef0123456789abcdef", "通知", method, "18.50"),
+            proof("jd-unknown", "支付", "", "9.90")
+        ]}),
+    )?;
+    app.wait_until("only explicit Baitiao posted", GONE, |_| {
+        repository::transactions(&db).unwrap().len() == 1 && receipts::count(&db).unwrap() == 1
+    })?;
+    assert_eq!(
+        repository::transactions(&db).unwrap()[0].amount_in(&credit),
+        -1850
+    );
+    app.send_host_event(
+        "accessibility.receipts",
+        json!({"files":[proof("jd-order", "支付", method, "18.50")]}),
+    )?;
+    app.wait_until("later order needs comparison", GONE, |_| {
+        receipts::count(&db).unwrap() == 2
+    })?;
+    assert_eq!(repository::transactions(&db).unwrap().len(), 1);
+    Ok(())
+}
+
+#[test]
 fn payment_notice_spool_reaches_review_with_observed_time_and_local_identity() -> Result<(), String>
 {
     use navi_finance::{import::receipts, repository};

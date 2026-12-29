@@ -721,8 +721,8 @@ fn screen_channel() -> impl IntoElement {
         || copy("Enable auto-capture", "开启支付页面采集").into(),
         || {
             copy(
-                "WeChat Pay and Alipay payment-success and bill-detail pages only. Screen text is not saved or uploaded.",
-                "仅微信支付、支付宝的支付成功与账单详情页面，不保存或上传原始屏幕内容。",
+                "WeChat Pay, Alipay and JD shopping app payment-success and bill-detail pages only. Screen text is not saved or uploaded.",
+                "仅微信支付、支付宝、京东商城的支付成功与账单详情页面，不保存或上传原始屏幕内容。",
             )
         },
         |_| {
@@ -773,8 +773,8 @@ fn notice_channel() -> impl IntoElement {
         || copy("Capture payment notifications", "开启支付通知采集").into(),
         || {
             copy(
-                "Supported completed WeChat Pay and Alipay notices, including renewals. Android grants broad access; only supported new payment notices are processed, never history or original content.",
-                "识别微信支付、支付宝支持格式的完成扣款通知（含自动续费）。系统通知使用权范围较广，仅处理指定新支付通知，不读取历史、不保存原文。",
+                "Completed payments from WeChat Pay, Alipay, JD and JD Finance, including Baitiao purchases. Android grants broad access; only supported new payment notices are processed, never history or original content.",
+                "识别微信支付、支付宝、京东商城和京东金融的成功扣款通知（含白条消费、自动续费）。系统通知使用权范围较广，仅处理指定新支付通知，不读取历史、不保存原文。",
             )
         },
         |_| {

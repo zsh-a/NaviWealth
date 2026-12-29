@@ -1,6 +1,7 @@
 //! A notification may name a wallet while the bank reports the funding card.
 //! A short time match is a reason to ask, never an identity or a queue key.
 use super::{AccountKind, Currency, DateTime, Source, Transaction};
+use crate::statement::CanonicalSource;
 use std::collections::{BTreeSet, HashMap};
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -8,57 +9,40 @@ enum Channel {
     Bank,
     BankStatement,
     Recorded,
-    Alipay,
-    AlipayObservation,
-    Wechat,
-    WechatObservation,
+    Wallet {
+        provider: CanonicalSource,
+        observed: bool,
+    },
 }
 
 impl Channel {
     fn statement(provider: &str, id: &str) -> Option<Self> {
-        let observed = id.starts_with("notice-") || super::receipts::is_observation(provider, id);
         Some(match provider {
-            "bank-sms" => Channel::Bank,
-            "ccb" | "cmb-credit" => Channel::BankStatement,
-            "alipay" if observed => Channel::AlipayObservation,
-            "wechat" if observed => Channel::WechatObservation,
-            "alipay" => Channel::Alipay,
-            "wechat" => Channel::Wechat,
-            _ => return None,
+            "bank-sms" => Self::Bank,
+            "ccb" | "cmb-credit" => Self::BankStatement,
+            _ => Self::Wallet {
+                provider: CanonicalSource::wallet(provider)?,
+                observed: id.starts_with("notice-")
+                    || super::receipts::is_observation(provider, id),
+            },
         })
     }
 
-    fn counterparts(self) -> &'static [Self] {
-        use Channel::*;
-        match self {
-            Bank => &[
-                Recorded,
-                BankStatement,
-                Alipay,
-                AlipayObservation,
-                Wechat,
-                WechatObservation,
-            ],
-            BankStatement => &[
-                Recorded,
-                Bank,
-                Alipay,
-                AlipayObservation,
-                Wechat,
-                WechatObservation,
-            ],
-            Recorded => &[
-                Bank,
-                BankStatement,
-                Alipay,
-                AlipayObservation,
-                Wechat,
-                WechatObservation,
-            ],
-            Alipay => &[Recorded, Bank, BankStatement, AlipayObservation],
-            Wechat => &[Recorded, Bank, BankStatement, WechatObservation],
-            AlipayObservation => &[Recorded, Bank, BankStatement, Alipay, AlipayObservation],
-            WechatObservation => &[Recorded, Bank, BankStatement, Wechat, WechatObservation],
+    // Two distinct order IDs are authoritative. Only an observation can
+    // overlap another payment from the same wallet.
+    fn compatible(self, other: Self) -> bool {
+        match (self, other) {
+            (
+                Self::Wallet {
+                    provider: a,
+                    observed: x,
+                },
+                Self::Wallet {
+                    provider: b,
+                    observed: y,
+                },
+            ) => a == b && (x || y),
+            _ => self != other,
         }
     }
 }
@@ -148,21 +132,23 @@ fn candidate(provider: &str, row: &crate::statement::Row, other: &Transaction) -
 
 fn compatible(a: &Payment, b: &Payment) -> bool {
     let (start, end) = window(a.at);
-    a.amount == b.amount
-        && a.channel.counterparts().contains(&b.channel)
-        && (start..=end).contains(&b.at)
+    a.amount == b.amount && a.channel.compatible(b.channel) && (start..=end).contains(&b.at)
 }
+
+type TimesByChannel = HashMap<Channel, BTreeSet<(DateTime, usize)>>;
 
 #[derive(Default)]
 pub(super) struct Index {
-    times: HashMap<(Channel, i64), BTreeSet<(DateTime, usize)>>,
+    times: HashMap<i64, TimesByChannel>,
 }
 
 impl Index {
     pub(super) fn add(&mut self, i: usize, entry: &Transaction) {
         if let Some(p) = Payment::from_entry(entry) {
             self.times
-                .entry((p.channel, p.amount))
+                .entry(p.amount)
+                .or_default()
+                .entry(p.channel)
                 .or_default()
                 .insert((p.at, i));
         }
@@ -173,12 +159,14 @@ impl Index {
             return false;
         };
         let (start, end) = window(p.at);
-        p.channel.counterparts().iter().any(|&channel| {
-            self.times.get(&(channel, p.amount)).is_some_and(|times| {
-                times
+        let Some(channels) = self.times.get(&p.amount) else {
+            return false;
+        };
+        channels.iter().any(|(&channel, times)| {
+            p.channel.compatible(channel)
+                && times
                     .range((start, 0)..=(end, usize::MAX))
                     .any(|(_, i)| Some(*i) != exclude)
-            })
         })
     }
 }

@@ -179,7 +179,7 @@ fn settings_results(
         vec![
             setting(
                 capture,
-                "凭证采集 自动入账 自动记账 通知 短信 微信支付 微信记账 微信自动记账 支付宝 账单 无障碍 扫码 Auto-capture receipts auto-record payments SMS notifications WeChat Alipay accessibility",
+                "凭证采集 自动入账 自动记账 通知 短信 微信支付 微信记账 微信自动记账 支付宝 京东 白条 账单 无障碍 扫码 Auto-capture receipts auto-record payments SMS notifications WeChat Alipay accessibility",
                 || ui::auto_capture::auto_capture_row().into_element(),
             ),
             shortcut(
@@ -208,7 +208,7 @@ fn settings_results(
                 copy("Capture diagnostics", "采集诊断"),
                 Icon::Pulse,
                 capture,
-                "微信 支付宝 短信 漏记 日志 WeChat Alipay SMS logs",
+                "微信 支付宝 京东 白条 短信 漏记 日志 WeChat Alipay SMS logs",
                 || nav::push(Route::Diagnostics(Some("payment".into()))),
             ),
             setting(
