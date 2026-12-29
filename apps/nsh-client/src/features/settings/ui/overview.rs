@@ -267,12 +267,6 @@ fn settings_results(
                 .into_element()
             },
         ),
-        setting(
-            copy("Today view", "今天视图"),
-            "让 AI 定制今天视图 首页 Personalize Today view AI",
-            || crate::features::assistant::ui::studio::today_view_row().into_element(),
-        )
-        .when(crate::features::assistant::ui::studio::can_personalize_today()),
         shortcut(
             copy("API key & context window", "API 密钥与上下文窗口"),
             Icon::Server,

@@ -117,22 +117,6 @@ fn pinned() -> Option<views::Layout> {
     work::workspace().today_view.clone()
 }
 
-/// Settings offers this until the owner pins a view.
-pub(crate) fn can_personalize_today() -> bool {
-    assistant::ready() && pinned().is_none()
-}
-
-pub(crate) fn today_view_row() -> impl IntoElement {
-    crate::features::settings::ui::kit::entry_list_row(
-        Icon::Chart,
-        || copy("Today view", "今天视图"),
-        || copy("Personalize with AI", "让 AI 定制").into(),
-        color::muted,
-        || ask(work::skills::today_prompt(s().lang).into(), true),
-    )
-    .test_id("create-today-view")
-}
-
 pub(super) fn today() -> impl IntoElement {
     let layout = computed(pinned);
     let open = signal(false);

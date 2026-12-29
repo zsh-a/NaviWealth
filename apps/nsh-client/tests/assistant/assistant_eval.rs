@@ -1619,7 +1619,12 @@ fn generated_view_pins_queries_not_numbers_and_never_sends_its_own_follow_up() -
     ]);
     let (mut app, storage) = start_in(Some(dir.path()), provider.account(), None);
     app.press_ready("label:Settings")?;
-    tab::press(&mut app, "settings-scroll", "id:create-today-view")?;
+    app.type_ready("id:settings-search", "Today view")?;
+    app.wait_for("text:No matching settings")?;
+    app.press_ready("label:Back")?;
+    app.press_ready("label:Personal Agent")?;
+    app.type_ready("label:Message", "/today")?;
+    app.press_ready("text:Today view")?;
     app.wait_for("label:Message")?;
     assert!(
         app.screen()
