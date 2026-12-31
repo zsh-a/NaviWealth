@@ -1,5 +1,6 @@
 package com.naviwealth.app
 
+import com.longbridge.nsh.NshAppError
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -40,6 +41,28 @@ class DiagnosticStoreTest {
     }
 
     @Test
+    fun engineErrorsRetainOnlyCategoryAndEngineIdentityInStandardMode() {
+        val expected = mapOf(
+            NshAppError.Kind.LOAD to "app.engine_load_failed",
+            NshAppError.Kind.UNCAUGHT to "app.engine_uncaught",
+            NshAppError.Kind.STOPPED to "app.engine_stopped",
+            NshAppError.Kind.HOT_UPDATE to "app.engine_hot_update_failed",
+            NshAppError.Kind.ASSET to "app.engine_asset_failed",
+        )
+        assertEquals(expected.keys, NshAppError.Kind.entries.toSet())
+        for ((kind, name) in expected) {
+            val fields = DiagnosticFields("app", DiagnosticVocabulary.engineErrorEvent(kind), "failed")
+            assertEquals(name, fields.event)
+            assertEquals("ERROR", fields.level())
+            assertFalse(fields.detailedOnly())
+            assertFalse(fields.copy(details = mapOf("message" to "private")).valid())
+            assertFalse(fields.copy(details = mapOf("stack" to "private")).valid())
+            val event = record(fields = fields).copy(engineId = trace)
+            assertEquals(event, DiagnosticRecord.decode(event.encode()))
+        }
+    }
+
+    @Test
     fun typedDetailsRoundTripWithoutAdmittingPrivatePayloads() {
         val fields = record().fields.copy(details = mapOf("parser" to "wechat", "rule_version" to 1,
             "amount_found" to true, "merchant_found" to false, "collect_duration_ms" to 17L, "text_entries" to 20))
@@ -74,7 +97,7 @@ class DiagnosticStoreTest {
         val report = record(fields = DiagnosticFields("app", "export.summary", "success", details = mapOf(
             "dropped" to 0L, "suppressed" to 0L, "callbacks" to 0L, "allowlisted_callbacks" to 0L,
             "disabled_callbacks" to 0L, "detailed_until_ms" to 0L, "build_number" to 100L,
-            "nsh_version" to "0.11.0", "wechat_version" to "8.0.66", "device_model" to "Example Phone")))
+            "nsh_version" to "0.12.0", "wechat_version" to "8.0.66", "device_model" to "Example Phone")))
         val store = DiagnosticStore(temp.newFolder())
         val target = temp.newFile("summary.jsonl")
         store.export(target, now, listOf(report))

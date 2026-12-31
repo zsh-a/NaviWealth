@@ -22,11 +22,17 @@ internal class DiagnosticsBridge(context: Context, nsh: NshView, private val eng
     }
 
     private fun register(nsh: NshView, recorder: DiagnosticRecorder, context: Context) {
+        // Error messages and stacks can contain private app data. Keep only the SDK category.
+        nsh.setAppErrorListener { error ->
+            Diagnostics.record(context, "app", DiagnosticVocabulary.engineErrorEvent(error.kind),
+                "failed", engineId = engineId)
+        }
         nsh.handle("diagnostics.status") { _, reply -> reply.resolve(recorder.status()) }
         nsh.handle("diagnostics.record") { args, reply ->
             val fields = (args as? Map<*, *>)?.let(DiagnosticFields::fromMap)
-            // Export metadata is supplied only by the native recorder, not the runtime.
-            if (fields == null || fields.event == "export.summary" || !recorder.record(fields, "rust", engineId)) reply.reject("invalid_diagnostic_event")
+            // Only the native host can report SDK errors or supply export metadata.
+            if (fields == null || fields.event == "export.summary" || fields.event in DiagnosticVocabulary.engineErrors ||
+                !recorder.record(fields, "rust", engineId)) reply.reject("invalid_diagnostic_event")
             else reply.resolve(true)
         }
         nsh.handle("diagnostics.setDetailed") { args, reply ->

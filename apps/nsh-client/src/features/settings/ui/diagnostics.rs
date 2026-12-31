@@ -152,6 +152,23 @@ fn event_label(event: &str) -> String {
             "Engine load requested",
             "请求加载引擎",
         ),
+        ("app.engine_load_failed", "NSH app load", "NSH 应用加载"),
+        (
+            "app.engine_uncaught",
+            "Uncaught NSH exception",
+            "NSH 未捕获异常",
+        ),
+        (
+            "app.engine_stopped",
+            "NSH engine stopped",
+            "NSH 引擎意外停止",
+        ),
+        (
+            "app.engine_hot_update_failed",
+            "NSH hot update",
+            "NSH 热更新",
+        ),
+        ("app.engine_asset_failed", "NSH asset load", "NSH 资源加载"),
         (
             "diagnostics.changed",
             "Diagnostic mode changed",

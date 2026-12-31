@@ -1,5 +1,6 @@
 package com.naviwealth.app
 
+import com.longbridge.nsh.NshAppError
 import org.json.JSONObject
 import java.util.UUID
 
@@ -12,7 +13,15 @@ internal object DiagnosticVocabulary {
     val moduleFilters = modules + "payment"
     val levels = setOf("DEBUG", "INFO", "WARN", "ERROR")
     val outcomes = setOf("success", "skipped", "failed", "cancelled", "started", "pending", "duplicate", "received")
-    val events = setOf(
+    fun engineErrorEvent(kind: NshAppError.Kind) = when (kind) {
+        NshAppError.Kind.LOAD -> "app.engine_load_failed"
+        NshAppError.Kind.UNCAUGHT -> "app.engine_uncaught"
+        NshAppError.Kind.STOPPED -> "app.engine_stopped"
+        NshAppError.Kind.HOT_UPDATE -> "app.engine_hot_update_failed"
+        NshAppError.Kind.ASSET -> "app.engine_asset_failed"
+    }
+    val engineErrors = NshAppError.Kind.entries.map(::engineErrorEvent).toSet()
+    val events = engineErrors + setOf(
         "started", "finished", "failed", "connected", "disconnected", "config.changed", "event.received",
         "scan.scheduled", "scan.started", "scan.finished", "scan.retry", "window.resolved", "tree.collected",
         "parse.finished", "dedup.checked", "spool.written", "spool.read", "spool.evicted", "host.delivered",

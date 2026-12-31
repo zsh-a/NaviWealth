@@ -1,8 +1,8 @@
-# NSH engine 0.11.0
+# NSH engine 0.12.0
 
-Source: the published [`nsh-engine` 0.11.0 crate](https://crates.io/crates/nsh-engine/0.11.0), upstream
+Source: the published [`nsh-engine` 0.12.0 crate](https://crates.io/crates/nsh-engine/0.12.0), upstream
 [`longbridge/nsh`](https://github.com/longbridge/nsh), commit
-`02c8f4fbae450c705340178e1ce34e49a44961c8` (the crate's `.cargo_vcs_info.json`). Apache-2.0, see
+`7b4d3a743925613d6b709ed111032741c7f49383` (the crate's `.cargo_vcs_info.json`). Apache-2.0, see
 [license](LICENSE-APACHE). The production source is retained. The upstream
 split-module integration tests are retained as `tests/module_source.rs` and
 exercise registered sources, independent engines, claimed errors and normal platform fallback;
@@ -23,7 +23,7 @@ The symbolicator also uses oxc_sourcemap 11. A missing source path leaves
 its stack frame unchanged; the source index is retained so later entries
 still resolve to the right file.
 
-The app manifest selects this snapshot with `[patch.crates-io]`. NSH 0.11
+The app manifest selects this snapshot with `[patch.crates-io]`. NSH 0.12
 carries the patch into generated runner workspaces. Its runtime extension
 installer activates NSH extension packages rather than resolving a pending
 named module from the [approved local registry](../../docs/architecture/extensions.md).

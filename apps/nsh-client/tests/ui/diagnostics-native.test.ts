@@ -15,14 +15,14 @@ test("capture and diagnostics unavailable states on native phone layout", async 
   });
   await app.waitFor("label:设置");
   await app.press("label:设置");
-  await app.waitFor("label:/^凭证采集, /");
-  await app.press("label:/^凭证采集, /");
-  await app.waitFor("text:此设备暂不可用");
+  await app.waitFor("label:/^自动记账, /");
+  await app.press("label:/^自动记账, /");
+  await app.waitFor("text:自动采集不可用");
   expect(app.shows("label:开启支付通知采集")).toBe(false);
   expect(app.shows("label:开启支付页面采集")).toBe(false);
   expect(app.shows("label:开启银行短信采集")).toBe(false);
   await app.screenshot(".nsh/auto-capture-settings.png");
-  await app.press("label:/^查看采集诊断, /");
+  await app.press("text:查看采集诊断");
   await app.waitFor("text:诊断服务暂不可用");
   expect(app.shows("text:导出报告")).toBe(false);
   expect(app.shows("text:清除日志")).toBe(false);

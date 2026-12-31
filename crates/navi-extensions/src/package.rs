@@ -208,7 +208,7 @@ impl Package {
     }
 }
 
-// NSH 0.11 compresses signed installers. Bound the complete raw envelope
+// NSH compresses signed installers. Bound the complete raw envelope
 // before verification allocates its payload, as well as the transported bytes.
 fn check_package_size(bytes: &[u8]) -> Result<(), String> {
     if bytes.len() > MAX_PACKAGE_BYTES

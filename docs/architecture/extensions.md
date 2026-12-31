@@ -8,7 +8,7 @@ A bundled tab and an installed tool use the same [SDK contracts](../../extension
 
 NaviWealth accepts only API 4 signed NSH packages with named exports. The [module source
 resolver](../../third_party/nsh-engine/VENDORED.md) serves the selected revision
-on demand, including installations made while the app is running. NSH 0.11 can install its own
+on demand, including installations made while the app is running. NSH 0.12 can install its own
 extensions at runtime, but activates a different entry point and manages
 its own trust store and update directory. A NaviWealth page instead exports
 named components and runs only for an approved revision from the local database.

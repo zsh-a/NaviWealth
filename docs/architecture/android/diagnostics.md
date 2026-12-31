@@ -4,6 +4,10 @@ Open **Settings → About NaviWealth → Diagnostics & logs**, or **View capture
 
 For an intermittent issue, enable detailed recording for the relevant module, reproduce it and refresh. Detailed recording lasts 15 minutes. **Export report** above the filters shares all retained events as JSONL. Clearing logs does not change the ledger or pending receipts.
 
+## Identify an engine error
+
+Filter by **App → Error**. Standard recording distinguishes app load failures, uncaught exceptions, unexpected engine stops, failed hot updates and asset load failures. In an exported report, match `engine_id` with `app.engine_load_requested` to identify the affected instance. The recorder uses only the NSH error category, never its message or stack. NSH itself may write error text to Android logcat before notifying the host; do not share unredacted logcat output.
+
 ## Follow a stalled conversation
 
 Select **Personal Agent** and enable detailed recording. In one trace, `assistant.tool` brackets the native call. For a host tool, `assistant.dispatch` starts when the host receives it and succeeds when it sends the reply, even if the tool returned an error. Discovery marks entry into catalog lookup, related records, skills, memory and goals as applicable. A missing end event alone does not prove a hang: detailed recording can expire.

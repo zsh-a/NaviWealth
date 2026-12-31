@@ -44,7 +44,12 @@ fn diagnostics_page_reads_activity_and_opens_trace() -> Result<(), String> {
     let seen = requested.clone();
     let events = json!([
         event("scan.finished", "skipped", Some("tree_limit")),
-        event("event.received", "received", None)
+        event("event.received", "received", None),
+        {
+            "schema_version": 1, "ts_ms": 1_798_000_000_000i64,
+            "session_id": TRACE, "engine_id": TRACE, "runtime": "kotlin", "level": "ERROR",
+            "module": "app", "event": "app.engine_uncaught", "outcome": "failed"
+        }
     ]);
     config.host.handle("diagnostics.query", move |call| {
         seen.lock().unwrap().push(call.data().clone());
@@ -72,6 +77,7 @@ fn diagnostics_page_reads_activity_and_opens_trace() -> Result<(), String> {
     app.wait_for("Could not export report")?;
     app.wait_for("Scan result")?;
     app.wait_for("Window too complex")?;
+    app.wait_for("Uncaught NSH exception")?;
     app.press_ready("text:Detailed recording · 15 min")?;
     app.wait_for("Stop detailed recording")?;
     assert!(detailed.load(Ordering::Relaxed));
