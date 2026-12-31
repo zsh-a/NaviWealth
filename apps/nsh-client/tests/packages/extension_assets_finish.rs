@@ -511,6 +511,10 @@ fn portfolio_period_analysis_and_position_order() -> Result<(), String> {
     drop(app);
     let (mut app, _) = start_fixed(dir.path(), storage.entries().into_iter().collect());
     app.press_ready("label:Assets")?;
+    // The saved offset shows prices and costs. Reveal the return header before
+    // asking for its selection: clipped columns are outside the accessibility tree.
+    app.wait_for("label:Show position gains and losses")?;
+    app.press_ready("id:holding-metrics-toggle")?;
     for selector in [
         "id:extension-control-asset-section-holdings",
         "id:extension-control-holding-order-return",
@@ -523,7 +527,6 @@ fn portfolio_period_analysis_and_position_order() -> Result<(), String> {
                 .is_some_and(|node| node.selected)
         })?;
     }
-    app.wait_for("label:Show position gains and losses")?;
     app.wait_for("id:extension-action-holding-0 >> text:沪深 300")?;
     common::tab::press(
         &mut app,
