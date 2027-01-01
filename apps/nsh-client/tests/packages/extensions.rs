@@ -517,7 +517,7 @@ fn salary_moves_from_the_schedule_to_the_ledger_once_and_returns_on_undo() -> Re
     .unwrap();
     repository::save(&db, &salary).unwrap();
     check(false)?;
-    repository::remove(&db, "salary").unwrap();
+    repository::remove_confirmed(&db, &salary).unwrap();
     check(true)
 }
 
@@ -851,7 +851,12 @@ fn today_reserves_only_unpaid_dues_and_restores_the_reserve_after_undo() -> Resu
     repository::create_account(&tx, &card).unwrap();
     tx.commit().unwrap();
     check(true)?;
-    repository::remove(&db, "rent").unwrap();
+    let rent = repository::transactions(&db)
+        .unwrap()
+        .into_iter()
+        .find(|entry| entry.id == "rent")
+        .unwrap();
+    repository::remove_confirmed(&db, &rent).unwrap();
     check(false)
 }
 

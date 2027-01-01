@@ -12,8 +12,8 @@ use jiff::civil::Date;
 use navi_extensions::{
     AssetHistoryAction, AssetHistoryBreakdownResult, AssetHistoryDetail, AssetHistoryGap,
     AssetHistoryPeriod, AssetHistoryResult, AssetRange, HistorySource, PageRequest,
-    PortfolioHistoryPoint, RecordAction, RecordRef, RecordType, ReviewContributions,
-    ReviewCurrency, Scope, asset_history_params,
+    PortfolioHistoryPoint, RecordAction, RecordRef, RecordType, ReviewCurrency, Scope,
+    asset_history_params,
 };
 use navi_finance::{
     attribution::{self, Attribution, Outcome, Part},
@@ -819,14 +819,7 @@ fn project_breakdown(
         .filter(|_| summary && detail.from.tomorrow().ok() != Some(detail.to))
         .map(|a| event_days(model, detail.from, detail.to, a))
         .unwrap_or_default();
-    let contributions = detail.attribution.map(|a| ReviewContributions {
-        income_minor: a.income.to_string(),
-        spending_minor: a.spending.to_string(),
-        investment_minor: a.investment.to_string(),
-        openings_minor: a.openings.to_string(),
-        adjustments_minor: a.adjustments.to_string(),
-        exchange_minor: a.exchange.to_string(),
-    });
+    let contributions = detail.attribution.map(super::contributions);
     Ok(AssetHistoryBreakdownResult {
         exchange_currencies,
         currency: model.currency,

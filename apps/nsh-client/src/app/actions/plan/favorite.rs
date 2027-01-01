@@ -74,7 +74,7 @@ pub(super) fn apply(
             {
                 return Err(conflict());
             }
-            store::remove_meal_in(tx, &meal.id, Some(meal))
+            store::remove_meal_in(tx, meal)
                 .map_err(|_| conflict())?
                 .ok_or_else(conflict)?;
             store::save_favorite(tx, favorite).map_err(|_| conflict())?;

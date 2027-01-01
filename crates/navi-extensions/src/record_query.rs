@@ -87,7 +87,7 @@ impl RecordMoneyFilter {
             || self
                 .currency
                 .as_deref()
-                .is_some_and(|v| !matches!(v, "CNY" | "HKD" | "USD"))
+                .is_some_and(|v| !crate::io::currency(v))
             || (min.is_some() || max.is_some()) && self.currency.is_none()
             || min.zip(max).is_some_and(|(a, b)| a > b)
         {
@@ -673,7 +673,7 @@ impl RecordUtility {
 pub(crate) fn check_day_spending(spending: &[RecordDaySpending]) -> bool {
     let mut currencies = BTreeSet::new();
     spending.iter().all(|item| {
-        matches!(item.currency.as_str(), "CNY" | "HKD" | "USD")
+        crate::io::currency(&item.currency)
             && currencies.insert(&item.currency)
             && item
                 .minor

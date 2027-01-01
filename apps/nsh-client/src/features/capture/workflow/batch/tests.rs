@@ -117,7 +117,7 @@ fn exercise() -> Result<(), String> {
         "Walked to work"
     );
     assert_eq!(
-        db::with(|c| manual_price(c, "fund", today))
+        db::with(|c| store::manual_price(c, "fund", today.0))
             .unwrap()
             .unwrap(),
         Some(2345678)
@@ -157,7 +157,7 @@ fn exercise() -> Result<(), String> {
     assert!(crate::features::review::notes::between(today, today).is_empty());
     assert!(crate::features::health::meals::snapshot().is_empty());
     assert!(
-        db::with(|c| manual_price(c, "fund", today))
+        db::with(|c| store::manual_price(c, "fund", today.0))
             .unwrap()
             .unwrap()
             .is_none()
@@ -378,7 +378,7 @@ fn conversation_receipt_failure_rolls_back_real_batch_save_and_undo() {
     connection
         .execute(
             "INSERT INTO capture_drafts VALUES(?1,?2,?3)",
-            params![
+            rusqlite::params![
                 draft.id,
                 draft.created_at_ms,
                 serde_json::to_string(&draft).unwrap()

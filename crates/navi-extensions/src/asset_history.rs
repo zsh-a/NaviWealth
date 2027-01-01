@@ -12,7 +12,10 @@ use crate::{
     EntryPointKind, HoldingPeriod, Manifest, Page, PortfolioHistoryPoint, ReviewContributions,
     RouteParam, Scope,
     holding_detail::valid_holding_detail_id,
-    io::{civil, exact_integer, required_nullable},
+    io::{
+        civil, display_text, exact_integer, missing_currencies, parse_exact_integer,
+        required_nullable, valid_rate_currency,
+    },
     portfolio::valid_portfolio_id,
     record_query::own_account,
 };
@@ -286,23 +289,8 @@ pub enum AssetHistoryAction {
     },
 }
 
-fn text(value: &str, max: usize) -> bool {
-    !value.trim().is_empty() && value.chars().count() <= max && !value.chars().any(char::is_control)
-}
-fn foreign(value: &str) -> bool {
-    matches!(value, "HKD" | "USD")
-}
-fn missing(values: &[String]) -> bool {
-    let mut seen = BTreeSet::new();
-    values
-        .iter()
-        .all(|value| foreign(value) && seen.insert(value))
-}
 fn amount(value: &str) -> Result<i64, String> {
-    if !exact_integer(value) {
-        return Err("invalid exact history amount".into());
-    }
-    value.parse().map_err(|_| "invalid history amount".into())
+    parse_exact_integer(value).ok_or_else(|| "invalid exact history amount".into())
 }
 fn delta(start: Option<&str>, end: Option<&str>) -> Option<String> {
     end?.parse::<i64>()
@@ -323,7 +311,7 @@ fn point_day(point: &PortfolioHistoryPoint, from: Date, to: Date) -> Result<Date
         "unavailable" => point.net_minor.is_none() && point.missing_currencies.is_empty(),
         _ => false,
     };
-    if !valid || !missing(&point.missing_currencies) {
+    if !valid || !missing_currencies(&point.missing_currencies) {
         return Err("invalid history observation status".into());
     }
     Ok(day)
@@ -551,8 +539,8 @@ impl AssetHistoryBreakdownResult {
             .ok_or("invalid breakdown span")?;
         if from > to
             || to > today
-            || !missing(&self.missing_currencies)
-            || !missing(&self.exchange_currencies)
+            || !missing_currencies(&self.missing_currencies)
+            || !missing_currencies(&self.exchange_currencies)
         {
             return Err("invalid breakdown interval or currencies".into());
         }
@@ -747,7 +735,10 @@ impl AssetHistoryBreakdownResult {
                 }
                 _ => false,
             };
-            if !valid || !text(&detail.name, 160) || !seen.insert((&detail.kind, &detail.id)) {
+            if !valid
+                || !display_text(&detail.name, 160)
+                || !seen.insert((&detail.kind, &detail.id))
+            {
                 return Err("invalid breakdown detail".into());
             }
         }
@@ -773,7 +764,7 @@ impl AssetHistoryAction {
             } => Err("short history refresh not supported".into()),
             Self::HistoricalRate {
                 currency, from, to, ..
-            } if !foreign(currency)
+            } if !valid_rate_currency(currency)
                 || civil(from)
                     .zip(civil(to))
                     .is_none_or(|(first, last)| first > last) =>
@@ -781,7 +772,7 @@ impl AssetHistoryAction {
                 Err("invalid historical rate gap".into())
             }
             Self::ExchangeRate { end, currency, .. }
-                if civil(end).is_none() || !foreign(currency) =>
+                if civil(end).is_none() || !valid_rate_currency(currency) =>
             {
                 Err("Invalid exchange rate".into())
             }
@@ -901,8 +892,8 @@ impl AssetArchiveResult {
                     purpose,
                 } if self.kind == AssetArchiveKind::ArchivedAccounts => {
                     if !own_account(id, currency)
-                        || !text(name, 40)
-                        || !text(purpose, 160)
+                        || !display_text(name, 40)
+                        || !display_text(purpose, 160)
                         || id.split_once(':').is_none_or(|(prefix, account)| {
                             account != name
                                 || !matches!(
@@ -928,8 +919,8 @@ impl AssetArchiveResult {
                         .parse::<DateTime>()
                         .map_err(|_| "invalid closed holding date")?;
                     if !valid_holding_detail_id(id)
-                        || !text(name, 40)
-                        || !matches!(currency.as_str(), "CNY" | "USD" | "HKD")
+                        || !display_text(name, 40)
+                        || !crate::io::currency(currency)
                         || closed.to_string() != *closed_at
                         || closed.date() > today
                         || previous.is_some_and(|prior| prior < closed)

@@ -68,10 +68,6 @@ pub async fn search_messages_async(query: String) -> Result<Vec<SearchHit>, Stri
     db::read(move |c| store::search_messages(c, &query)).await
 }
 
-pub fn refresh_directory() {
-    refresh_summaries();
-}
-
 pub(super) async fn search_thread_history(
     session_id: String,
     args: &Value,

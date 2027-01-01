@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     EntryPointKind, HoldingPeriod, Manifest, Page, RouteParam, Scope,
     holding_detail::{holding_feature_id, valid_holding_detail_id},
-    io::{civil, exact_integer, required_nullable},
+    io::{civil, display_text, parse_exact_integer, required_nullable, valid_rate_currency},
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -73,8 +73,8 @@ pub struct ValuationSeriesResult {
 impl ValuationInstrument {
     fn check(&self, today: &str) -> Result<(), String> {
         check_security(Some(&self.id))?;
-        if !bounded_text(&self.name, 160)
-            || !matches!(self.currency.as_str(), "CNY" | "USD" | "HKD")
+        if !display_text(&self.name, 160)
+            || !crate::io::currency(&self.currency)
             || self.symbol.is_some() != self.market.is_some()
         {
             return Err("invalid valuation instrument".into());
@@ -114,7 +114,7 @@ impl ValuationSeriesResult {
                 || day < from
                 || day > today
                 || amount(&p.price_scaled)? <= 0
-                || p.source.as_ref().is_some_and(|s| !bounded_text(s, 80))
+                || p.source.as_ref().is_some_and(|s| !display_text(s, 80))
                 || p.previous
                     .as_ref()
                     .is_some_and(|d| !civil(d).is_some_and(|d| d >= from && d < day))
@@ -325,10 +325,6 @@ pub enum ValuationAction {
     RetryHistoricalRate {},
 }
 
-pub(crate) fn valid_rate_currency(value: &str) -> bool {
-    matches!(value, "USD" | "HKD")
-}
-
 pub(crate) fn check_security(value: Option<&str>) -> Result<(), String> {
     if value.is_some_and(|id| !valid_holding_detail_id(id)) {
         return Err("invalid valuation security identity".into());
@@ -412,14 +408,7 @@ pub fn historical_rate_scope<'a>(
 }
 
 fn amount(value: &str) -> Result<i64, String> {
-    if !exact_integer(value) {
-        return Err("invalid exact valuation amount".into());
-    }
-    value.parse().map_err(|_| "invalid valuation amount".into())
-}
-
-fn bounded_text(value: &str, max: usize) -> bool {
-    !value.trim().is_empty() && value.chars().count() <= max && !value.chars().any(char::is_control)
+    parse_exact_integer(value).ok_or_else(|| "invalid exact valuation amount".into())
 }
 
 fn timestamp(value: &str) -> Result<Timestamp, String> {
@@ -437,7 +426,7 @@ impl ValuationRatePoint {
         let day = civil(&self.day)
             .filter(|day| *day >= from && *day <= to)
             .ok_or("rate observation outside interval")?;
-        if amount(&self.rate_scaled)? <= 0 || !bounded_text(&self.source, 160) {
+        if amount(&self.rate_scaled)? <= 0 || !display_text(&self.source, 160) {
             return Err("invalid rate observation".into());
         }
         Ok(day)
@@ -658,7 +647,7 @@ impl ValuationRatesResult {
             affected.check()?;
             if affected.items.iter().any(|row| {
                 !matches!(row.kind.as_str(), "cash" | "debt" | "holding")
-                    || !bounded_text(&row.name, 160)
+                    || !display_text(&row.name, 160)
             }) {
                 return Err("invalid affected valuation object".into());
             }
@@ -711,7 +700,7 @@ impl ValuationBar {
             || low <= 0
             || low > open.min(close)
             || high < open.max(close)
-            || !bounded_text(&self.provider, 80)
+            || !display_text(&self.provider, 80)
             || !self
                 .provider
                 .bytes()
@@ -760,13 +749,13 @@ impl ValuationChangesResult {
             if id <= 0
                 || last.is_some_and(|last| last <= id)
                 || civil(&row.day).is_none()
-                || !bounded_text(&row.name, 160)
-                || row.source.as_ref().is_some_and(|s| !bounded_text(s, 160))
-                || row.symbol.as_ref().is_some_and(|s| !bounded_text(s, 32))
+                || !display_text(&row.name, 160)
+                || row.source.as_ref().is_some_and(|s| !display_text(s, 160))
+                || row.symbol.as_ref().is_some_and(|s| !display_text(s, 32))
                 || row
                     .currency
                     .as_deref()
-                    .is_some_and(|s| !matches!(s, "CNY" | "USD" | "HKD"))
+                    .is_some_and(|s| !crate::io::currency(s))
             {
                 return Err("invalid price audit revision".into());
             }

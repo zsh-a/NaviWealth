@@ -8,7 +8,6 @@ use crate::{
 };
 use jiff::civil::{Date, Time};
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -119,18 +118,4 @@ impl MoneyDraft {
             }
         }
     }
-}
-
-pub const INSTRUCTIONS: &str = "For money, extract CNY, HKD or USD expense, income or transfers only. Amounts are exact decimal STRINGS, never floats. Use the final paid amount, not an order subtotal, credit limit or account balance. Account names use the exact type:name format from known_accounts. If the input explicitly names a new payment account, propose 资产:name (cash/debit) or 负债:name (credit/debt) for CNY; use 资产/USD:name or 负债/HKD:name with the stated non-CNY currency; never guess an absent payment account or choose an alphabetical default. A payment app is NOT proof of its underlying funding account: Alipay/WeChat may use a card. Use null for missing amount/account/category/time. Classify categories only from known_categories. Repayments and top-ups are transfers, not spending. Use the stated currency and matching currency accounts and categories. Cross-currency transfers require clarification and explicit amounts on both sides. Unsupported refunds, trades, other foreign currencies, account balances and ambiguous amounts require clarification, not a fabricated transaction. Do not create multiple copies of the same transaction visible in an image. If time is absent leave it null; the day is still required.";
-
-pub fn schema() -> Value {
-    let nullable = || json!({"type":["string","null"]});
-    json!({"type":"object","additionalProperties":false,
-    "required":["kind","amount","currency","account","other_account","category","time","payee","note"],
-    "properties":{
-        "kind":{"type":"string","enum":["expense","income","transfer"]},
-        "amount":nullable(),"currency":{"type":"string","enum":["CNY","HKD","USD"]},
-        "account":nullable(),"other_account":nullable(),"category":nullable(),"time":nullable(),
-        "payee":{"type":"string"},"note":{"type":"string"}
-    }})
 }

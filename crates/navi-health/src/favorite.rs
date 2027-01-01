@@ -5,8 +5,8 @@
 use serde::{Deserialize, Serialize};
 
 use super::{
-    meal::{Day, Meal, MealExtensionOrigin, MealSlot},
-    nutrition::{Food, MAX_FOODS_PER_MEAL, Nutrients, total},
+    meal::{Day, Meal, MealExtensionOrigin, MealSlot, valid_foods},
+    nutrition::{Food, Nutrients, total},
 };
 
 /// A meal kept to log again.
@@ -101,16 +101,11 @@ impl Favorite {
     /// Whether it can be kept: an id and 1 to 30 valid foods.
     pub fn is_valid(&self) -> bool {
         !self.id.is_empty()
-            && (1..=MAX_FOODS_PER_MEAL).contains(&self.foods.len())
-            && self.foods.iter().all(|food| food.validate().is_ok())
-            && (self.extension_origin.is_some()
-                || !self
-                    .foods
-                    .iter()
-                    .any(|food| food.source == crate::nutrition::FoodSource::ExtensionEstimate))
-            && self.extension_origin.as_ref().is_none_or(|origin| {
-                origin.is_valid() && self.model.is_none() && self.prompt_version.is_none()
-            })
+            && valid_foods(
+                &self.foods,
+                self.extension_origin.as_ref(),
+                self.model.is_some() || self.prompt_version.is_some(),
+            )
     }
 }
 

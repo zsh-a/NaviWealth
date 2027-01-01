@@ -35,6 +35,8 @@ The SDK sends typed [queries](../../crates/navi-extensions/src/effects/query.rs)
 
 For a [rolling read window](../../crates/navi-extensions/src/io.rs), `N` means `N` calendar days **including today**. A grant of one day covers today alone. Review intersects that window with the selected dates; an empty intersection grants no dates. The same boundary applies to snapshots, individual records, query results and provider shares. A detail scope still limits access to the selected object.
 
+[Health series](../../crates/navi-extensions/src/health.rs) omit undeclared fields. An empty array means the requested series was present but no observations survived filtering. Within each series, the host returns a day only if exactly one valid observation remains for that date.
+
 Pages, published facts and Agent tools share [one input builder](../../apps/nsh-client/src/extension_host/inputs/mod.rs). It resolves dependency grants before exposing any rows. An unavailable provider suspends the request. Numeric transaction rows outside JavaScript’s exact integer range are omitted; money returned as decimal strings keeps its full precision.
 
 The `record-choices` query pages distinct account or category IDs from transaction postings in the authorized date window, newest use first. `account_id` and `category_id` select exact postings; each replaces its corresponding keyword filter. Calendar and record pages apply the same inclusive minor-unit bounds. Review can request `open-review-dining` only with both finance and health details. It receives a count, not the candidate records. The native receipt editor handles each confirmation.

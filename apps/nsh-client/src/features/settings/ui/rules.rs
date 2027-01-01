@@ -465,10 +465,7 @@ pub(crate) fn editor(provider: Option<String>, name: String) -> NavPage {
     let heading = move || title(merchants);
     let old = ledger::mapping_rules()
         .ok()
-        .and_then(|rules| match &provider {
-            Some(key) => rules.methods.get(key)?.get(&name).cloned(),
-            None => rules.payees.get(&name).cloned(),
-        });
+        .and_then(|rules| rules.exact_mapping(provider.as_deref(), &name).cloned());
     let Some(old) = old else {
         return kit::page(heading, text(copy("Rule unavailable", "规则已不可用")));
     };

@@ -1,7 +1,7 @@
 //! A user-facing task directory over durable local task and artifact identities.
 //! Opening a row never starts a model request; the host resolves its exact source.
 
-use super::{Panel, ThreadScroll, copy, thread_directory, title};
+use super::{Panel, copy, thread_directory, title};
 use crate::{
     features::{
         assistant,
@@ -71,7 +71,6 @@ pub(super) fn page(
     selected: Signal<Option<TaskSummary>>,
     error: Signal<Option<String>>,
 ) -> impl IntoElement {
-    let thread = use_context::<ThreadScroll>().expect("conversation scroll context");
     let was_busy = stored(false);
     effect(move || {
         let busy = assistant::busy();
@@ -98,7 +97,7 @@ pub(super) fn page(
     });
     dynamic(move || {
         if let Some(task) = selected.get() {
-            detail(task, panel, error, thread).into_element()
+            detail(task, panel, error).into_element()
         } else {
             list(selected, error).into_element()
         }
@@ -307,7 +306,6 @@ fn detail(
     task: TaskSummary,
     panel: Signal<Panel>,
     error: Signal<Option<String>>,
-    thread: ThreadScroll,
 ) -> impl IntoElement {
     let artifacts = signal(Vec::<TaskArtifact>::new());
     let loading = signal(true);
@@ -412,7 +410,6 @@ fn detail(
                                     assistant::open_task(&open_task),
                                     panel,
                                     error,
-                                    thread,
                                 )
                             })
                             .self_start(),
@@ -457,7 +454,6 @@ fn detail(
                                                 ),
                                                 panel,
                                                 error,
-                                                thread,
                                             )
                                         })
                                         .test_id(&artifact.with_untracked(|a| {

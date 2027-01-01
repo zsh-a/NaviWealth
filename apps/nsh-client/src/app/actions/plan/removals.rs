@@ -125,7 +125,7 @@ impl Original {
         }
         match (self, restore) {
             (Self::Meal(m), false) => {
-                store::remove_meal_in(tx, &m.id, Some(m))
+                store::remove_meal_in(tx, m)
                     .map_err(|_| stale())?
                     .ok_or_else(stale)?;
             }

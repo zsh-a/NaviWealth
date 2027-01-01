@@ -111,26 +111,13 @@ fn write_meal(connection: &Connection, meal: &Meal, replace: bool) -> Result<(),
     Ok(())
 }
 
-/// Removes and returns the committed record for Undo. Validation failure leaves it intact.
-pub fn remove_meal(connection: &Connection, id: &str) -> Result<Option<Meal>, Error> {
-    remove_meal_matching(connection, id, None)
-}
-
 /// Removes a meal only if the committed record still matches the review.
 pub fn remove_meal_expected(
     connection: &Connection,
     expected: &Meal,
 ) -> Result<Option<Meal>, Error> {
-    remove_meal_matching(connection, &expected.id, Some(expected))
-}
-
-fn remove_meal_matching(
-    connection: &Connection,
-    id: &str,
-    expected: Option<&Meal>,
-) -> Result<Option<Meal>, Error> {
     let tx = connection.unchecked_transaction()?;
-    let removed = remove_meal_in(&tx, id, expected)?;
+    let removed = remove_meal_in(&tx, expected)?;
     tx.commit()?;
     Ok(removed)
 }
@@ -138,13 +125,12 @@ fn remove_meal_matching(
 /// Removes a meal inside a host-owned transaction, refusing a changed one.
 pub fn remove_meal_in(
     tx: &sqlite::Transaction<'_>,
-    id: &str,
-    expected: Option<&Meal>,
+    expected: &Meal,
 ) -> Result<Option<Meal>, Error> {
-    let Some(removed) = meal(tx, id)? else {
+    let Some(removed) = meal(tx, &expected.id)? else {
         return Ok(None);
     };
-    if expected.is_some_and(|expected| expected != &removed) {
+    if expected != &removed {
         return Err(Error::Invalid("meal changed"));
     }
     tx.execute("DELETE FROM meals WHERE id=?1", [&removed.id])?;
@@ -305,11 +291,11 @@ mod tests {
         assert_eq!(favorites(&c).unwrap().as_slice(), std::slice::from_ref(&f));
         validate(&c).unwrap();
         c.execute_batch("CREATE TRIGGER fail_delete BEFORE DELETE ON meals BEGIN SELECT RAISE(ABORT,'full disk'); END;").unwrap();
-        assert!(remove_meal(&c, "kept").is_err());
+        assert!(remove_meal_expected(&c, &kept).is_err());
         assert_eq!(meals(&c).unwrap().as_slice(), std::slice::from_ref(&kept));
         c.execute_batch("DROP TRIGGER fail_delete;").unwrap();
-        assert_eq!(remove_meal(&c, "kept").unwrap(), Some(kept));
-        assert_eq!(remove_meal(&c, "kept").unwrap(), None);
+        assert_eq!(remove_meal_expected(&c, &kept).unwrap(), Some(kept.clone()));
+        assert_eq!(remove_meal_expected(&c, &kept).unwrap(), None);
         assert_eq!(remove_favorite(&c, "favorite").unwrap(), Some(f));
         assert!(favorites(&c).unwrap().is_empty());
     }
@@ -339,12 +325,26 @@ mod tests {
     }
 
     #[test]
+    fn meal_rows_round_trip_and_reject_invalid_foods_or_json() {
+        let c = database();
+        let mut kept = meal("kept");
+        save_meal(&c, &kept).unwrap();
+        assert_eq!(meals(&c).unwrap(), [kept.clone()]);
+        kept.foods[0].grams = -5.0;
+        for body in [serde_json::to_string(&kept).unwrap(), "not json".into()] {
+            c.execute("UPDATE meals SET body=?1", [body]).unwrap();
+            assert!(meals(&c).is_err());
+        }
+    }
+
+    #[test]
     fn malformed_rows_and_disagreeing_metadata_are_errors_without_data_loss() {
         let c = database();
-        save_meal(&c, &meal("kept")).unwrap();
+        let kept = meal("kept");
+        save_meal(&c, &kept).unwrap();
         c.execute("UPDATE meals SET day='2026-11-18'", []).unwrap();
         assert!(meals(&c).is_err());
-        assert!(remove_meal(&c, "kept").is_err());
+        assert!(remove_meal_expected(&c, &kept).is_err());
         assert_eq!(
             c.query_row("SELECT count(*) FROM meals", [], |r| r.get::<_, i64>(0))
                 .unwrap(),

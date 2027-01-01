@@ -257,7 +257,8 @@ impl ReviewCoverage {
     }
 
     pub(crate) fn covers(&self, from: Day, to: Day, today: Day) -> bool {
-        DateSpan::new(from, to.min(today)).is_none_or(|span| span.uncovered(&self.0).is_empty())
+        let to = to.min(today);
+        from > to || self.0.iter().any(|span| span.from <= from && span.to >= to)
     }
 }
 
@@ -285,6 +286,21 @@ mod tests {
     use navi_extensions::WearableDayInput;
     use nsh_engine::{EngineConfig, Root};
     use nsh_testing::Headless;
+
+    #[test]
+    fn review_coverage_merges_neighbors_but_not_gaps_and_stops_at_today() {
+        let day = |n| Day(jiff::civil::date(2026, 11, n));
+        let span = |a, b| DateSpan {
+            from: day(a),
+            to: day(b),
+        };
+        let coverage = ReviewCoverage::new(vec![span(4, 5), span(1, 3), span(7, 9)]);
+        assert!(coverage.covers(day(1), day(5), day(9)));
+        assert!(!coverage.covers(day(2), day(7), day(9)));
+        assert!(coverage.covers(day(2), day(7), day(5)));
+        assert!(coverage.covers(day(10), day(12), day(9)));
+        assert!(!ReviewCoverage::default().covers(day(5), day(5), day(9)));
+    }
 
     #[component]
     fn StoreProbe() -> impl IntoElement {

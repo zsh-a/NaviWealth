@@ -6,7 +6,9 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::{
-    features::capture::model::{AskUser, Draft, MAX_ATTACHMENTS, MAX_INPUT, Record, Turn},
+    features::capture::model::{
+        AskUser, Draft, MAX_ATTACHMENTS, MAX_INPUT, MAX_RECORDS, Record, Turn,
+    },
     infrastructure::{backup::bundle::is_photo_name, database::Store},
 };
 use navi_health::meal::Day;
@@ -35,7 +37,7 @@ fn valid_images(images: &[String]) -> bool {
 }
 
 fn valid_records(records: &[Record], confirmed: bool) -> bool {
-    records.len() <= 10
+    records.len() <= MAX_RECORDS
         && crate::features::capture::model::valid_image_numbers(records, MAX_ATTACHMENTS)
         && records.iter().all(|record| match record {
             Record::Money { draft, .. } => draft.valid(),
@@ -63,7 +65,7 @@ fn valid_records(records: &[Record], confirmed: bool) -> bool {
                 cash,
                 ..
             } => {
-                use navi_finance::{account::AccountKind, holdings::Kind};
+                use navi_finance::holdings::Kind;
                 !security.trim().is_empty()
                     && security.len() <= 512
                     && !kind.changes_shares()
@@ -80,11 +82,9 @@ fn valid_records(records: &[Record], confirmed: bool) -> bool {
                         *quantity > 0 && *price > 0 && *amount == 0
                     })
                     && (*kind != Kind::Opening || (cash.is_none() && *fee == 0))
-                    && cash.as_ref().is_none_or(|account| {
-                        account.is_cash()
-                            && account.kind() == AccountKind::Assets
-                            && account.currency() == *currency
-                    })
+                    && cash
+                        .as_ref()
+                        .is_none_or(|account| account.is_settlement_cash(*currency))
             }
             Record::Balance { account, .. } => account.is_cash(),
             Record::Price {
@@ -221,7 +221,6 @@ fn validate_session(session: &Session) -> Result<(), String> {
                 || !record_ids.insert(&action.capture_id)
                 || action.saved_at_ms < 0
                 || action.saved_at_ms > session.updated_at_ms
-                || action.records.len() > 10
                 || (action.status == RecordStatus::Saved && action.records.is_empty())
                 || !valid_records(&action.records, action.status != RecordStatus::Discarded)
         })
@@ -334,10 +333,6 @@ fn capture_ids(session: &Session) -> HashSet<String> {
         .filter_map(|message| message.capture_id.clone())
         .chain(session.editing_capture.clone())
         .collect()
-}
-
-pub fn linked_capture_ids(connection: &Connection) -> Result<HashSet<String>, String> {
-    linked_capture_ids_indexed(connection)
 }
 
 /// Used within the capture business transaction, so a receipt cannot exist

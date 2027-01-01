@@ -1,17 +1,14 @@
 //! Exact, owner-approved cross-extension read contracts. A service receives
 //! only scalar arguments and an optional bounded projection of its own data.
 
-use std::{
-    cmp::Ordering,
-    collections::{BTreeMap, BTreeSet},
-};
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::{
-    MAX_PRIVATE_ROW_BYTES, MAX_PRIVATE_ROWS, Manifest, PageRequest, PrivateDatabase, PrivateField,
-    PrivateFieldType, PrivateSchema, Scope, io::civil, valid_extension_id,
+    Manifest, PageRequest, PrivateDatabase, PrivateField, PrivateFieldType, PrivateSchema, Scope,
+    io::civil, valid_extension_id,
 };
 
 pub const MAX_SERVICE_FIELDS: usize = 16;
@@ -279,52 +276,6 @@ impl ServiceSpec {
         };
         Ok(Some(projected))
     }
-
-    /// Verify live/sample source shape against the same provider declaration.
-    pub fn check_source_data(
-        &self,
-        schema: Option<&PrivateSchema>,
-        input: &Map<String, Value>,
-        data: Option<&ServiceSourceData>,
-    ) -> Result<(), String> {
-        self.check_source(schema)?;
-        self.check_input(input)?;
-        let Some(source) = &self.source else {
-            return if data.is_none() {
-                Ok(())
-            } else {
-                Err("pure service cannot receive private source data".into())
-            };
-        };
-        let schema = schema.ok_or("service source private schema unavailable")?;
-        let table = schema
-            .table(&source.table)
-            .ok_or("unknown service source table")?;
-        let data = data.ok_or("service requires its declared source data")?;
-        if data.total > MAX_PRIVATE_ROWS as u32
-            || data.items.len() != data.total.min(u32::from(source.limit)) as usize
-        {
-            return Err("invalid service source page count".into());
-        }
-        let fields = source
-            .fields
-            .iter()
-            .map(|name| table.field(name).expect("checked projected field").clone())
-            .collect::<Vec<_>>();
-        let equals = self.equals(source, input);
-        for item in &data.items {
-            if !check_values(&fields, item, MAX_PRIVATE_ROW_BYTES)
-                || equals.iter().any(|(key, value)| {
-                    field(&fields, key).is_some_and(|descriptor| {
-                        descriptor.compare(item.get(key), Some(value)) != Ordering::Equal
-                    })
-                })
-            {
-                return Err("service source violates projection field or visible binding".into());
-            }
-        }
-        Ok(())
-    }
 }
 
 impl ServiceCall {
@@ -572,39 +523,6 @@ mod tests {
         let data = spec.source_projection(Some(&db), &input).unwrap().unwrap();
         assert_eq!(data.total, 2);
         assert_eq!(data.items, vec![map(json!({"done":true,"title":"First"}))]);
-        assert!(
-            spec.check_source_data(Some(&db.schema), &input, Some(&data))
-                .is_ok()
-        );
-        let mut changed = data.clone();
-        changed.items[0].insert("id".into(), json!("a"));
-        assert!(
-            spec.check_source_data(Some(&db.schema), &input, Some(&changed))
-                .is_err()
-        );
-        let mut changed = data.clone();
-        changed.items[0].insert("done".into(), json!(false));
-        assert!(
-            spec.check_source_data(Some(&db.schema), &input, Some(&changed))
-                .is_err()
-        );
-        let mut changed = data.clone();
-        changed.total = 0;
-        assert!(
-            spec.check_source_data(Some(&db.schema), &input, Some(&changed))
-                .is_err()
-        );
-        let mut changed = data.clone();
-        changed.items[0].remove("title");
-        assert!(
-            spec.check_source_data(Some(&db.schema), &input, Some(&changed))
-                .is_err()
-        );
-        assert!(
-            spec.check_source_data(Some(&db.schema), &input, None)
-                .is_err()
-        );
-
         let mut reverse = spec.clone();
         reverse.source.as_mut().unwrap().descending = true;
         assert_eq!(
@@ -626,7 +544,6 @@ mod tests {
         let mut pure = spec;
         pure.source = None;
         assert_eq!(pure.source_projection(None, &input).unwrap(), None);
-        assert!(pure.check_source_data(None, &input, Some(&data)).is_err());
     }
 
     #[test]

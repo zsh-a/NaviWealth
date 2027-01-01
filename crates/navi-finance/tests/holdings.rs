@@ -118,7 +118,8 @@ fn trades_and_cash_commit_together_and_unsafe_history_edits_roll_back() {
         Err(Error::Oversell)
     ));
     assert_eq!(repository::transactions(&c).unwrap(), before);
-    assert!(repository::remove(&c, "trade:buy").is_err());
+    let buy = before.iter().find(|entry| entry.id == "trade:buy").unwrap();
+    assert!(repository::remove_confirmed(&c, buy).is_err());
     let fake = journal::opening(
         Entry {
             id: "fake".into(),

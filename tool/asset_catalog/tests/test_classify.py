@@ -1,7 +1,4 @@
-from tool.asset_catalog.classify import (
-    classify_a_share,
-    detect_market_from_code,
-)
+from tool.asset_catalog.classify import classify_a_share
 
 
 class TestClassifyAShare:
@@ -54,27 +51,3 @@ class TestClassifyAShare:
         assert classify_a_share("sh", "60051") is None  # too short
         assert classify_a_share("sh", "abc123") is None
         assert classify_a_share("sh", "") is None
-
-
-class TestDetectMarketFromCode:
-    def test_shanghai_codes(self):
-        assert detect_market_from_code("600519") == "sh"
-        assert detect_market_from_code("688981") == "sh"
-        assert detect_market_from_code("510300") == "sh"
-        assert detect_market_from_code("110001") == "sh"
-
-    def test_shenzhen_codes(self):
-        assert detect_market_from_code("000858") == "sz"
-        assert detect_market_from_code("300750") == "sz"
-        assert detect_market_from_code("159919") == "sz"
-        assert detect_market_from_code("128136") == "sz"
-
-    def test_beijing_codes(self):
-        assert detect_market_from_code("830799") == "bj"
-        assert detect_market_from_code("873223") == "bj"
-        assert detect_market_from_code("920001") == "bj"
-
-    def test_unknown(self):
-        assert detect_market_from_code("999999") is None
-        assert detect_market_from_code("") is None
-        assert detect_market_from_code("AAPL") is None

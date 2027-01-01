@@ -56,7 +56,6 @@ pub(super) fn open(
     result: Result<(), String>,
     panel: Signal<Panel>,
     error: Signal<Option<String>>,
-    _thread: super::ThreadScroll,
 ) {
     if result.is_ok() {
         dismiss_keyboard();
@@ -134,7 +133,6 @@ pub(super) fn directory(
     error: Signal<Option<String>>,
     start: impl Fn() + Copy + 'static,
 ) -> impl IntoElement {
-    let thread_scroll = use_context::<super::ThreadScroll>().expect("conversation scroll context");
     let archived = signal(false);
     let threads = computed(assistant::thread_list);
     let pending = computed(move || {
@@ -273,7 +271,6 @@ pub(super) fn directory(
                                                 ),
                                                 panel,
                                                 error,
-                                                thread_scroll,
                                             );
                                         })
                                         .px_0()
@@ -505,7 +502,6 @@ fn thread_row(
     panel: Signal<Panel>,
     error: Signal<Option<String>>,
 ) -> impl IntoElement {
-    let thread_scroll = use_context::<super::ThreadScroll>().expect("conversation scroll context");
     let active = move || {
         assistant::selected_thread().as_deref() == Some(thread.with(|t| t.id.clone()).as_str())
     };
@@ -529,7 +525,6 @@ fn thread_row(
                         assistant::select_thread(&thread.get_untracked().id),
                         panel,
                         error,
-                        thread_scroll,
                     )
                 })
                 .px_3()
@@ -630,7 +625,6 @@ fn thread_row(
 }
 
 pub(super) fn pending(panel: Signal<Panel>, error: Signal<Option<String>>) -> impl IntoElement {
-    let thread = use_context::<super::ThreadScroll>().expect("conversation scroll context");
     let threads = assistant::thread_list();
     let result = assistant::pending_items();
     let items = match result {
@@ -672,7 +666,7 @@ pub(super) fn pending(panel: Signal<Panel>, error: Signal<Option<String>>) -> im
                         .child(
                             row_button(move || {
                                 let result = assistant::open_pending_item(&segment, &id);
-                                open(result, panel, error, thread)
+                                open(result, panel, error)
                             })
                             .test_id(&format!("assistant-pending-{}", index.get_untracked()))
                             .px_0()

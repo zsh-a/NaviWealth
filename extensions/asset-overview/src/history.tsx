@@ -96,7 +96,7 @@ export function observedHistory(history: HeroHistory | undefined): HistoryPoint[
 }
 
 /** Only chart geometry uses floating point; exact cents stay in text. */
-function chartValue(minor: string | null): number | null {
+export function chartValue(minor: string | null): number | null {
   if (minor === null) {
     return null;
   }
@@ -183,7 +183,7 @@ export function HistoryOverview(props: {
   const chart = computed(() =>
     props.points.map(({ day, minor }) => ({
       day,
-      value: minor === null ? null : chartValue(minor),
+      value: chartValue(minor),
       exact: minor,
       amount: minor === null ? null : formatNativeAmount(minor, props.currency),
     })),

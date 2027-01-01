@@ -9,8 +9,7 @@ use crate::{
     features::{assistant, extensions::extension_proposal::ExtensionReceipt},
     i18n::catalog::copy,
 };
-pub(in crate::extension_host) use consent::Failure;
-pub(crate) use consent::Phase;
+use consent::Failure;
 
 #[derive(Clone)]
 pub(crate) struct Details {
@@ -20,25 +19,12 @@ pub(crate) struct Details {
     pub provider: String,
     pub endpoint: String,
 }
-pub(crate) type Review = consent::Review<Details>;
 
 pub(crate) fn busy() -> bool {
     consent::busy::<Details>()
 }
-pub(crate) fn review() -> Option<Review> {
-    consent::review::<Details>()
-}
-pub(crate) fn watch() {
-    consent::watch::<Details>();
-}
-pub(crate) fn cancel(ticket: u64) {
-    consent::cancel::<Details>(ticket);
-}
 pub(crate) fn discard() {
     consent::discard::<Details>();
-}
-pub(crate) fn search(ticket: u64) -> Result<(), String> {
-    consent::send::<Details>(ticket)
 }
 
 pub(in crate::extension_host) async fn request(
@@ -132,7 +118,7 @@ mod tests {
         })
         .unwrap();
         assistant::use_host_public_search_transport();
-        watch();
+        consent::watch::<Details>();
         let status = signal("Waiting");
         spawn(async move {
             let task = SourceTask {
@@ -160,9 +146,10 @@ mod tests {
             .child(
                 crate::ui::Btn::primary()
                     .label(|| "Approve search".into())
-                    .disabled(|| review().is_none())
+                    .disabled(|| consent::review::<Details>().is_none())
                     .on_press(|| {
-                        search(review().unwrap().ticket).unwrap();
+                        consent::send::<Details>(consent::review::<Details>().unwrap().ticket)
+                            .unwrap();
                     }),
             )
             .child(

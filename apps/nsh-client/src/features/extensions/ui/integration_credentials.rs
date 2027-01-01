@@ -3,10 +3,7 @@
 use crate::{
     extension_host as extensions,
     extension_host::capabilities::{integrations, integrations::Owner},
-    features::settings::ui::{
-        connections::{connection_task_page, secure_field},
-        kit as settings_kit,
-    },
+    features::settings::ui::{connections::secure_field, kit as settings_kit},
     i18n::catalog::copy,
     infrastructure::clock,
     shell::{
@@ -63,7 +60,7 @@ fn failure(message: &str) -> String {
 pub fn credentials_page(owner: Owner) -> NavPage {
     let title = || copy("Connection credentials", "连接凭证");
     let Some(ext) = extensions::get(&owner.id) else {
-        return connection_task_page(
+        return settings_kit::form_page(
             title,
             nav::pop,
             note(
@@ -74,7 +71,7 @@ pub fn credentials_page(owner: Owner) -> NavPage {
         );
     };
     let Some(spec) = ext.manifest().integration.clone() else {
-        return connection_task_page(
+        return settings_kit::form_page(
             title,
             nav::pop,
             note(
@@ -155,7 +152,7 @@ pub fn credentials_page(owner: Owner) -> NavPage {
             )
         },
     );
-    connection_task_page(title,back,when(move||current.get(),move||{
+    settings_kit::form_page(title,back,when(move||current.get(),move||{
         settings_kit::groups()
             .child(view().gap_2()
             .child(dynamic(move || {

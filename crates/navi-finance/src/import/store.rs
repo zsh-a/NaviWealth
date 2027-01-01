@@ -497,6 +497,14 @@ pub(super) fn create_parsed(
     Ok(prepared.draft)
 }
 
+pub(crate) fn has_draft(connection: &Connection) -> Result<bool, Error> {
+    Ok(connection.query_row(
+        "SELECT EXISTS(SELECT 1 FROM finance_import_drafts)",
+        [],
+        |row| row.get(0),
+    )?)
+}
+
 pub fn active(connection: &Connection) -> Result<Option<Draft>, Error> {
     let Some((mut draft, stale)) = stored(connection)? else {
         return Ok(None);
@@ -851,11 +859,7 @@ pub fn undo_in_transaction(
             "DELETE FROM finance_payment_proofs WHERE transaction_id=?1",
             [&entry.id],
         )?;
-        tx.execute(
-            "DELETE FROM finance_postings WHERE transaction_id=?1",
-            [&entry.id],
-        )?;
-        tx.execute("DELETE FROM finance_transactions WHERE id=?1", [&entry.id])?;
+        repository::delete_entry_rows(tx, &entry.id)?;
     }
     for evidence in &receipt.consumed_receipts {
         super::receipts::restore(tx, evidence)?;
@@ -1199,7 +1203,7 @@ mod tests {
             changed_report.differences[0].transaction.as_ref(),
             Some(&changed.id)
         );
-        repository::remove(&db, &changed.id).unwrap();
+        repository::remove_confirmed(&db, &changed).unwrap();
         let removed = latest();
         assert_eq!(removed.differences[0].reason, Reason::Unmatched);
         assert_eq!(removed.captured, 1);

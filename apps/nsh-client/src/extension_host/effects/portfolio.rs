@@ -52,6 +52,19 @@ pub(super) fn count(length: usize) -> Result<u32, String> {
     u32::try_from(length).map_err(|_| "portfolio row count is too large".to_owned())
 }
 
+pub(super) fn archive_page<T, U>(
+    request: &PageRequest,
+    data: navi_finance::history::ArchivePage<T>,
+    project: impl FnMut(T) -> U,
+) -> Page<U> {
+    Page {
+        offset: request.offset,
+        limit: request.limit,
+        total: data.total,
+        items: data.items.into_iter().map(project).collect(),
+    }
+}
+
 /// Echo the exact requested page, including empty pages beyond the end.
 pub(super) fn page<T, U>(
     request: &PageRequest,

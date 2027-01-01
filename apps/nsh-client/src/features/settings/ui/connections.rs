@@ -1,8 +1,5 @@
 //! Low-frequency connection details with a single navigation destination per service.
-use nsh_core::{
-    element::{AutoCapitalize, NavPage},
-    prelude::*,
-};
+use nsh_core::{element::AutoCapitalize, prelude::*};
 
 use crate::{
     features::{
@@ -17,15 +14,6 @@ use crate::{
         sheet::{SheetMode, retained_after_close, sheet_header, task_sheet},
     },
 };
-
-pub(crate) fn connection_task_page(
-    title: impl Fn() -> &'static str + Copy + 'static,
-    back: impl Fn() + Copy + 'static,
-    body: impl IntoElement,
-    footer: impl IntoElement,
-) -> NavPage {
-    settings_kit::form_page(title, back, body, footer)
-}
 
 pub(crate) fn status(
     label: impl Fn() -> String + Copy + 'static,

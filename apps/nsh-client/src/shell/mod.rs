@@ -159,8 +159,8 @@ pub fn shell(native_slots: crate::shell::native_slots::NativeSlots) -> impl Into
         .child(crate::shell::records_jump::host());
     root.child(crate::features::extensions::ui::extension_surfaces::event_host())
         .child(crate::ui::date_picker::field_host())
-        .child(crate::features::extensions::ui::model_task_review::host())
-        .child(crate::features::extensions::ui::source_task_review::host())
+        .child(crate::features::extensions::ui::task_review::model())
+        .child(crate::features::extensions::ui::task_review::source())
 }
 
 pub(crate) mod components;

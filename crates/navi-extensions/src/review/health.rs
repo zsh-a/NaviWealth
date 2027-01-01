@@ -237,11 +237,7 @@ impl ReviewWearableDetail {
 
 impl ReviewBodyDetail {
     pub fn check(&self, manifest: &Manifest, today: &str) -> Result<(), String> {
-        let spec = manifest
-            .inputs
-            .review
-            .as_ref()
-            .ok_or("missing Review input spec")?;
+        let spec = manifest.review_spec()?;
         spec.check_health_details()?;
         spec.check_selection(&self.selection)?;
         check_body_days(self.days)?;

@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     EntryPointKind, Manifest, Page, PortfolioHolding, RouteParam, Scope,
-    io::{civil, exact_integer, required_nullable},
+    io::{civil, parse_exact_integer, required_nullable},
     record_query::{exact_time, own_account},
 };
 
@@ -158,10 +158,7 @@ fn trade_id(id: &str) -> bool {
 }
 
 fn amount(value: &str) -> Result<i64, String> {
-    if !exact_integer(value) {
-        return Err("invalid exact native holding amount".into());
-    }
-    value.parse().map_err(|_| "invalid native amount".into())
+    parse_exact_integer(value).ok_or_else(|| "invalid exact native holding amount".into())
 }
 
 fn gross(quantity: i64, price: i64) -> Option<i64> {

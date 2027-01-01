@@ -8,7 +8,7 @@ use navi_extensions::{
 };
 use navi_finance::{import::store::Receipt, journal::Transaction, repository};
 use nsh_core::prelude::*;
-use rusqlite::{OptionalExtension, params};
+use rusqlite::params;
 use serde_json::{Map, Value};
 
 use crate::{
@@ -19,7 +19,7 @@ use crate::{
         hook_contract::{current_rows, exact_row},
         installed, revision, storage,
         storage::publications,
-        tasks, with_db,
+        storage_in, tasks, with_db,
     },
     i18n::catalog::copy,
 };
@@ -189,7 +189,7 @@ fn keep(
         let tx=c.unchecked_transaction().map_err(|e|e.to_string())?;
         let journal=repository::transactions(&tx).map_err(|e|e.to_string())?;
         if !current_rows(&journal,&rows){return Ok(false);}
-        let private=private_in(&tx,id)?;
+        let private=storage_in(&tx,id)?;
         let suggestions=suggestions.into_iter().filter(|s|applicable(&private,s)).collect::<Vec<_>>();
         if !suggestions.is_empty(){
             let batch=StoredHookBatch{version,rows,suggestions};
@@ -221,17 +221,6 @@ pub fn cancel_undo(receipt: &Receipt) {
         })
     });
     audit_changed();
-}
-
-fn private_in(c: &rusqlite::Connection, id: &str) -> Result<Map<String, Value>, String> {
-    let body: Option<String> = c
-        .query_row("SELECT body FROM ext_storage WHERE ext=?1", [id], |r| {
-            r.get(0)
-        })
-        .optional()
-        .map_err(|e| e.to_string())?;
-    body.map(|body| serde_json::from_str(&body).map_err(|e| e.to_string()))
-        .unwrap_or_else(|| Ok(Map::new()))
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -302,7 +291,7 @@ pub fn resolve_hook(card: &HookCard, apply: bool) -> Result<(), String> {
         let body:String=tx.query_row("SELECT body FROM ext_import_hook_batches WHERE ext=?1 AND receipt=?2",params![card.owner,card.receipt],|r|r.get(0)).map_err(|_|stale())?;
         let mut batch:StoredHookBatch=serde_json::from_str(&body).map_err(|_|stale())?;
         if batch.version!=card.version || !batch.suggestions.contains(&card.suggestion) || !current_rows(&repository::transactions(&tx).map_err(|e|e.to_string())?,&batch.rows){return Err(stale());}
-        let mut private=private_in(&tx,&card.owner)?;
+        let mut private=storage_in(&tx,&card.owner)?;
         if !applicable(&private,&card.suggestion){return Err(stale());}
         if apply {
             for change in &card.suggestion.patch {private.insert(change.key.clone(),change.value.json());}

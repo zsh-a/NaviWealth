@@ -130,11 +130,7 @@ impl Snapshot {
             ready: None,
             review: Vec::new(),
         };
-        let draft = reader.query_row(
-            "SELECT EXISTS(SELECT 1 FROM finance_import_drafts)",
-            [],
-            |r| r.get::<_, bool>(0),
-        )?;
+        let draft = super::has_draft(reader)?;
         let rules = repository::rules(reader)?;
         let Captures {
             mut fresh,

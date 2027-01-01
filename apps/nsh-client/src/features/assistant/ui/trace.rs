@@ -11,7 +11,7 @@ use crate::{
         assistant,
         assistant::model::{RoundOutcome, RunStep, ToolPhase},
     },
-    i18n::s,
+    i18n::{catalog::copy, s},
     ui::{
         Icon, Type, Typo, color,
         feedback::spinner,
@@ -21,10 +21,6 @@ use crate::{
     },
 };
 use navi_health::recognition::Lang;
-
-fn copy(en: &'static str, zh: &'static str) -> &'static str {
-    if s().lang == Lang::Zh { zh } else { en }
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum TraceTone {

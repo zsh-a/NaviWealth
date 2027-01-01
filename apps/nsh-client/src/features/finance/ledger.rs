@@ -197,7 +197,7 @@ fn read_snapshot(
         if initialize {
             repository::ensure_defaults(c)?;
         }
-        let quotes = navi_finance::market::load(c)
+        let observations = navi_finance::market::observations(c)
             .map_err(|_| repository::Error::Invalid("market quotes"))?;
         Ok((
             Ledger {
@@ -211,11 +211,12 @@ fn read_snapshot(
                 purposes: repository::account_purposes(c)?.into(),
                 plans: plans::load(c)?.into(),
                 checks: repository::balance_checks(c)?.into(),
-                holdings: navi_finance::market::valued_book_with_quotes(c, book, &quotes)
+                holdings: observations
+                    .valued_book(c, book)
                     .map_err(|_| repository::Error::Invalid("market quotes"))?
                     .into(),
             },
-            quotes,
+            observations.quotes,
         ))
     })()
     .map_err(|error| {
@@ -280,9 +281,14 @@ pub fn active_accounts() -> Vec<Account> {
         .collect()
 }
 
+fn with_repository<T>(
+    operation: impl FnOnce(&rusqlite::Connection) -> Result<T, repository::Error>,
+) -> Result<T, repository::Error> {
+    db::with(operation).ok_or(repository::Error::Invalid("database unavailable"))?
+}
+
 pub fn set_account_archived(own: &Account, archived: bool) -> Result<(), repository::Error> {
-    let changed_review = db::with(|c| repository::set_account_archived(c, own, archived))
-        .ok_or(repository::Error::Invalid("database unavailable"))??;
+    let changed_review = with_repository(|c| repository::set_account_archived(c, own, archived))?;
     batch(|| {
         update(|s| {
             let accounts = Arc::make_mut(&mut s.archived);
@@ -599,8 +605,7 @@ pub fn manual_quotes_for(security: &str) -> Vec<navi_finance::holdings::Quote> {
 }
 
 pub fn set_plan(own: &Account, plan: Option<Plan>) -> Result<(), repository::Error> {
-    db::with(|c| plans::save(c, own, plan.as_ref()))
-        .ok_or(repository::Error::Invalid("database unavailable"))??;
+    with_repository(|c| plans::save(c, own, plan.as_ref()))?;
     update(|next| {
         let all = Arc::make_mut(&mut next.plans);
         if let Some(plan) = plan {
@@ -633,13 +638,12 @@ pub fn record_repayment(
         principal,
         interest,
     )?;
-    db::with(|c| -> Result<(), repository::Error> {
+    with_repository(|c| {
         let tx = c.unchecked_transaction()?;
         repository::save_in_transaction(&tx, &entry)?;
         tx.commit()?;
         Ok(())
-    })
-    .ok_or(repository::Error::Invalid("database unavailable"))??;
+    })?;
     let mut changes = crate::app::changes::ChangeSet::default();
     changes.finance.entries.push(entry.clone());
     changes.publish(crate::app::changes::Operation::Add);
@@ -662,7 +666,7 @@ pub fn create_account_with_purpose(
     purpose: AccountPurpose,
     opening: Option<repository::BalanceCheck>,
 ) -> Result<(), repository::Error> {
-    let entry = db::with(|c| -> Result<Option<Transaction>, repository::Error> {
+    let entry = with_repository(|c| {
         let tx = c.unchecked_transaction()?;
         repository::create_account(&tx, &own)?;
         repository::set_account_purpose(&tx, &own, Some(purpose))?;
@@ -672,8 +676,7 @@ pub fn create_account_with_purpose(
         };
         tx.commit()?;
         Ok(entry)
-    })
-    .ok_or(repository::Error::Invalid("database unavailable"))??;
+    })?;
     update(|s| {
         Arc::make_mut(&mut s.accounts).push(own.clone());
         Arc::make_mut(&mut s.accounts).sort();
@@ -687,8 +690,7 @@ pub fn create_account_with_purpose(
 
 #[cfg(any(test, not(any(target_os = "android", target_os = "ios"))))]
 pub fn create_account(own: Account) -> Result<(), repository::Error> {
-    db::with(|c| repository::create_account(c, &own))
-        .ok_or(repository::Error::Invalid("database unavailable"))??;
+    with_repository(|c| repository::create_account(c, &own))?;
     update(|s| {
         Arc::make_mut(&mut s.accounts).push(own);
         Arc::make_mut(&mut s.accounts).sort();
@@ -707,14 +709,7 @@ fn publish_check(ledger: &mut Ledger, check: repository::BalanceCheck, entry: Op
     }
 }
 
-pub fn confirm_opening(check: repository::BalanceCheck) -> Result<(), repository::Error> {
-    let entry = db::with(|c| -> Result<_, repository::Error> {
-        let tx = c.unchecked_transaction()?;
-        let entry = repository::opening::confirm(&tx, &check)?;
-        tx.commit()?;
-        Ok(entry)
-    })
-    .ok_or(repository::Error::Invalid("database unavailable"))??;
+fn publish_confirmed_balance(check: repository::BalanceCheck, entry: Option<Transaction>) {
     let expected = (check.clone(), entry.clone());
     update(|s| publish_check(s, check, entry));
     crate::extension_host::runtime::emissions::record(
@@ -727,6 +722,16 @@ pub fn confirm_opening(check: repository::BalanceCheck) -> Result<(), repository
                     .is_none_or(|entry| transactions_snapshot().contains(entry))
         },
     );
+}
+
+pub fn confirm_opening(check: repository::BalanceCheck) -> Result<(), repository::Error> {
+    let entry = with_repository(|c| {
+        let tx = c.unchecked_transaction()?;
+        let entry = repository::opening::confirm(&tx, &check)?;
+        tx.commit()?;
+        Ok(entry)
+    })?;
+    publish_confirmed_balance(check, entry);
     Ok(())
 }
 
@@ -734,25 +739,13 @@ pub fn confirm_balance(
     check: repository::BalanceCheck,
     expected: i64,
 ) -> Result<(), repository::Error> {
-    let entry = db::with(|c| repository::confirm_balance(c, &check, expected))
-        .ok_or(repository::Error::Invalid("database unavailable"))??;
-    let expected = (check.clone(), entry.clone());
-    update(|s| publish_check(s, check, entry));
-    crate::extension_host::runtime::emissions::record(
-        navi_extensions::ConfirmedRecordKind::Balance,
-        move || {
-            checks_snapshot().contains(&expected.0)
-                && expected
-                    .1
-                    .as_ref()
-                    .is_none_or(|entry| transactions_snapshot().contains(entry))
-        },
-    );
+    let entry = with_repository(|c| repository::confirm_balance(c, &check, expected))?;
+    publish_confirmed_balance(check, entry);
     Ok(())
 }
 
 pub(crate) fn mapping_rules() -> Result<navi_finance::import::Rules, repository::Error> {
-    db::with(repository::rules).ok_or(repository::Error::Invalid("database unavailable"))?
+    with_repository(repository::rules)
 }
 
 pub(crate) use navi_finance::import::audit::MappingChange;
@@ -761,22 +754,20 @@ pub(crate) fn apply_recommendations(
     selected: &[navi_finance::import::audit::Recommendation],
 ) -> Result<MappingChange, repository::Error> {
     let today = crate::infrastructure::clock::today();
-    db::with(|c| {
+    with_repository(|c| {
         navi_finance::import::audit::apply_recommendations(
             c,
             selected,
             today.plus_days(-29).0..=today.0,
         )
     })
-    .ok_or(repository::Error::Invalid("database unavailable"))?
 }
 
 pub(crate) fn method_entries(
     provider: &str,
     name: &str,
 ) -> Result<std::collections::HashSet<String>, repository::Error> {
-    db::with(|c| navi_finance::import::receipts::proof::method_entries(c, provider, name))
-        .ok_or(repository::Error::Invalid("database unavailable"))?
+    with_repository(|c| navi_finance::import::receipts::proof::method_entries(c, provider, name))
 }
 
 /// Change only the reviewed binding. Never overwrite a rule edited since this page opened.
@@ -786,47 +777,13 @@ pub(crate) fn change_mapping(
     expected: &Account,
     replacement: Option<Account>,
 ) -> Result<MappingChange, repository::Error> {
-    db::with(|c| {
-        if c.query_row(
-            "SELECT EXISTS(SELECT 1 FROM finance_import_drafts)",
-            [],
-            |r| r.get::<_, bool>(0),
-        )? {
-            return Ok(MappingChange::Reviewing);
-        }
-        let mut rules = repository::rules(c)?;
-        let current = match provider {
-            Some(p) => rules.methods.get(p).and_then(|m| m.get(name)),
-            None => rules.payees.get(name),
-        };
-        if current != Some(expected) {
-            return Ok(MappingChange::Stale);
-        }
-        match (provider, replacement) {
-            (Some(p), Some(account)) => {
-                rules
-                    .methods
-                    .entry(p.to_owned())
-                    .or_default()
-                    .insert(name.to_owned(), account);
-            }
-            (Some(p), None) => {
-                rules.forget_method(p, name);
-            }
-            (None, Some(category)) => rules.remember_payee(name, category),
-            (None, None) => {
-                rules.payees.remove(name);
-            }
-        }
-        repository::save_rules(c, &rules)?;
-        Ok(MappingChange::Saved)
+    with_repository(|c| {
+        navi_finance::import::audit::change_mapping(c, provider, name, expected, replacement)
     })
-    .ok_or(repository::Error::Invalid("database unavailable"))?
 }
 
 pub fn payment_methods_for_account(account: &Account) -> Vec<(String, String)> {
-    db::with(|c| repository::rules(c).ok())
-        .flatten()
+    mapping_rules()
         .map(|rules| rules.methods_for_account(account))
         .unwrap_or_default()
 }
@@ -838,8 +795,7 @@ pub fn edit_account(
 ) -> Result<(), repository::Error> {
     use crate::features::capture::model::{Record, Status};
     if old == new {
-        db::with(|c| repository::set_account_purpose(c, old, purpose))
-            .ok_or(repository::Error::Invalid("database unavailable"))??;
+        with_repository(|c| repository::set_account_purpose(c, old, purpose))?;
         update(|s| replace_purpose(s, old, new, purpose));
         return Ok(());
     }
@@ -870,7 +826,7 @@ pub fn edit_account(
             }
         }
     }
-    db::with(|c| -> Result<(), repository::Error> {
+    with_repository(|c| {
         let tx = c.unchecked_transaction()?;
         repository::rename_account(&tx, old, new)?;
         crate::features::reminders::rename_account(&tx, old, new)?;
@@ -883,8 +839,7 @@ pub fn edit_account(
         }
         tx.commit()?;
         Ok(())
-    })
-    .ok_or(repository::Error::Invalid("database unavailable"))??;
+    })?;
     update(|s| {
         replace_purpose(s, old, new, purpose);
         let plans = Arc::make_mut(&mut s.plans);
@@ -988,8 +943,7 @@ pub(crate) fn correct_and_remember(
     expected: Option<&Account>,
 ) -> Result<MappingChange, repository::Error> {
     let started = Instant::now();
-    let outcome = db::with(|c| repository::save_with_merchant_rule(c, &entry, expected))
-        .ok_or(repository::Error::Invalid("database unavailable"))??;
+    let outcome = with_repository(|c| repository::save_with_merchant_rule(c, &entry, expected))?;
     if outcome == MappingChange::Saved {
         publish_saved(entry, started)
     }

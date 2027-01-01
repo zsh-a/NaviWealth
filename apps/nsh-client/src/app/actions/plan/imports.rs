@@ -3,7 +3,7 @@
 use super::*;
 use navi_finance::{
     import::{
-        Candidate, Rules, Status,
+        Candidate, Status,
         store::{self, Correction, Draft},
     },
     statement::Kind,
@@ -36,13 +36,6 @@ pub enum State {
         edit: Option<Correction>,
         selected: Option<bool>,
     },
-}
-fn mapping(r: &Rules, provider: Option<&str>, name: &str) -> Option<Account> {
-    match provider {
-        Some(key) => r.methods.get(key)?.get(name),
-        None => r.payees.get(name),
-    }
-    .cloned()
 }
 fn line(draft: &Draft, row: &Candidate, index: usize) -> State {
     State::Row {
@@ -137,7 +130,7 @@ pub(super) fn snapshot(patch: &Patch) -> Result<State, String> {
                 Some(d) => d.rules.clone(),
                 None => finance::mapping_rules().map_err(|_| "assistant_storage")?,
             };
-            let account = mapping(&rules, provider.as_deref(), name);
+            let account = rules.exact_mapping(provider.as_deref(), name).cloned();
             if let Some(p) = provider
                 && account.is_none()
                 && !current.as_ref().is_some_and(|d| {
@@ -319,27 +312,12 @@ pub(super) fn apply(
         match (a.as_ref(), b.as_ref()) {
             (State::Rule { draft, mapping: m }, State::Rule { mapping: new, .. }) => {
                 if *draft != old.as_ref().map(Draft::source_key)
-                    || mapping(&rules, m.provider.as_deref(), &m.name) != m.account
+                    || rules.exact_mapping(m.provider.as_deref(), &m.name) != m.account.as_ref()
                     || new.account.as_ref().is_some_and(|a| !accounts.contains(a))
                 {
                     return Err(stale());
                 }
-                match (&m.provider, &new.account) {
-                    (Some(p), Some(account)) => {
-                        rules
-                            .methods
-                            .entry(p.clone())
-                            .or_default()
-                            .insert(m.name.clone(), account.clone());
-                    }
-                    (Some(p), None) => {
-                        rules.forget_method(p, &m.name);
-                    }
-                    (None, Some(account)) => rules.remember_payee(&m.name, account.clone()),
-                    (None, None) => {
-                        rules.payees.remove(&m.name);
-                    }
-                }
+                rules.set_mapping(m.provider.as_deref(), &m.name, new.account.clone());
             }
             (State::Row { index, .. }, State::Row { edit, selected, .. }) => {
                 let d = old.as_ref().ok_or_else(stale)?;

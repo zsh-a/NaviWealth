@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     EntryPointKind, HoldingPeriod, Manifest, Page, PortfolioAccount, RouteParam, Scope,
-    io::{civil, exact_integer, required_nullable},
+    io::{civil, exact_integer, parse_exact_integer, required_nullable},
     record_query::{exact_time, own_account},
 };
 
@@ -169,7 +169,7 @@ impl AccountDetailResult {
             .ok_or("account detail must describe today")?;
         self.account.check(day)?;
         if let Some(plan) = &self.plan {
-            let minor = |v: &str| exact_integer(v) && v.parse::<i64>().is_ok_and(|v| v >= 0);
+            let minor = |v: &str| parse_exact_integer(v).is_some_and(|v| v >= 0);
             let valid = match plan {
                 AccountPlan::Reserve { minor: value } => {
                     self.account.kind == "asset" && minor(value) && value != "0"
@@ -258,13 +258,15 @@ impl AccountDetailResult {
         let expected = self
             .trend
             .first()
-            .and_then(|point| point.minor.as_ref())
-            .zip(self.account.balance_minor.as_ref())
-            .map(|(before, after)| {
-                let before = i128::from(before.parse::<i64>().expect("checked amount"));
-                let after = i128::from(after.parse::<i64>().expect("checked amount"));
-                (after - before).to_string()
-            });
+            .and_then(|point| point.minor.as_deref())
+            .and_then(parse_exact_integer)
+            .zip(
+                self.account
+                    .balance_minor
+                    .as_deref()
+                    .and_then(parse_exact_integer),
+            )
+            .map(|(before, after)| (i128::from(after) - i128::from(before)).to_string());
         if month && self.change_30d_minor != expected
             || !self.change_30d_minor.as_deref().is_none_or(|change| {
                 change

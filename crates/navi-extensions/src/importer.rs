@@ -203,7 +203,7 @@ impl ImportRow {
                 || self.currency.len() > 1024
                 || self.currency.chars().any(char::is_control)
         } else {
-            !matches!(self.currency.as_str(), "CNY" | "HKD" | "USD")
+            !crate::io::currency(&self.currency)
         } {
             return Err("unsupported statement currency".into());
         }

@@ -100,14 +100,10 @@ fn fetched_fx_batch_persists_atomically_and_preserves_manual() {
         currency::save_rates(&db, &[provider.clone(), next.clone()]).unwrap(),
         0
     );
+    let saved = currency::rates(&db).unwrap();
+    assert_eq!(currency::rate_in(&saved, Currency::USD, day).unwrap(), rate);
     assert_eq!(
-        currency::rate_on(&db, Currency::USD, day).unwrap().unwrap(),
-        rate
-    );
-    assert_eq!(
-        currency::rate_on(&db, Currency::USD, next.day)
-            .unwrap()
-            .unwrap(),
+        currency::rate_in(&saved, Currency::USD, next.day).unwrap(),
         next
     );
     let fresh = FxRate {

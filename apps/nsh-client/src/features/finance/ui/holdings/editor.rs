@@ -1,4 +1,4 @@
-use super::{lookup, *};
+use super::{super::guarded, lookup, *};
 use crate::{
     features::finance::ui::account_purpose::{label as purpose_label, settlement_accounts},
     i18n::catalog::{copy, is_zh},
@@ -20,20 +20,6 @@ use navi_finance::{
 };
 use navi_health::meal::Day;
 use nsh_core::element::KeyboardType;
-fn guarded(
-    dirty: impl Fn() -> bool + Copy + 'static,
-    close: impl Fn() + Copy + 'static,
-) -> impl Fn() + Copy {
-    let asking = signal(false);
-    move || {
-        dismiss_keyboard();
-        if !dirty() {
-            close();
-            return;
-        }
-        crate::ui::feedback::confirm_discard(asking, close);
-    }
-}
 
 fn decimal(
     role: Type,

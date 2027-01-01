@@ -18,69 +18,96 @@ pub struct Proposal {
     pub records: Vec<Record>,
 }
 
+fn meal_schema() -> Value {
+    let nutrient = json!({"type":"number","minimum":0,"maximum":100});
+    let optional = json!({"anyOf":[nutrient,{"type":"null"}]});
+    let per_100g = json!({
+        "type":"object","additionalProperties":false,
+        "required":["kcal","protein","carbs","fat"],
+        "properties":{
+            "kcal":{"type":"number","minimum":0,"maximum":900},
+            "protein":nutrient,"carbs":nutrient,"fat":nutrient,
+            "fiber":optional,"sugars":optional,"sat_fat":optional,
+            "sodium_mg":{"anyOf":[{"type":"number","minimum":0,"maximum":40000},{"type":"null"}]}
+        },
+        "description":"Nutrients per 100 g edible food (never whole-serving totals). protein + carbs + fat <= 105. Optional fiber/sugars must be <= carbs; sat_fat <= fat; sodium_mg is in mg (0..40000)."
+    });
+    let food = json!({
+        "type":"object","additionalProperties":false,"required":["name","grams","per_100g"],
+        "properties":{
+            "name":{"type":"string","description":"Food or drink name in the user's language."},
+            "grams":{"type":"number","exclusiveMinimum":0,"maximum":5000,"description":"Estimated edible weight actually consumed, in grams (> 0, <= 5000)."},
+            "per_100g":per_100g,
+            "catalog_id":{"anyOf":[{"type":"string"},{"type":"null"}],"description":"Omit or set null unless an exact bundled USDA catalog ID was explicitly supplied; never invent an ID."},
+            "confidence":{"type":"string","enum":["high","medium","low"],"description":"Optional portion confidence: high, medium, or low."}
+        }
+    });
+    json!({
+        "type":"object","additionalProperties":false,"required":["title","foods"],
+        "properties":{
+            "title":{"type":"string","description":"Short everyday meal name in the user's language."},
+            "foods":{"type":"array","items":food,"minItems":1,
+                "maxItems":navi_health::nutrition::MAX_FOODS_PER_MEAL,"description":"Every visible edible food and drink in this meal as separate items (1 to 30)."}
+        },
+        "description":"One meal eaten. List every visible edible food and drink separately in foods; do not collapse multiple dishes into one item."
+    })
+}
+
 pub fn schema_with_images(images: bool) -> Value {
-    let mut records = capture::records_schema();
-    records["description"] = json!(
-        "All records for this turn in one batch (1 to 10). Put every visible food/drink of a meal in meal.foods; put separate meals or record types as separate elements in records."
-    );
-    records["items"]["description"] = json!(
-        "Include only the payload matching kind (for meal, also set slot); omit or set null for unrelated payload fields."
-    );
-    let fields = &mut records["items"]["properties"];
+    let nullable = json!({"type":["string","null"]});
+    let currency = json!({"type":"string","enum":["CNY","HKD","USD"]});
+    let money = json!({
+        "type":"object","additionalProperties":false,"required":["kind","currency"],
+        "properties":{
+            "kind":{"type":"string","enum":["expense","income","transfer"]},
+            "amount":{"type":["string","null"],"description":"Exact major-currency decimal string, at most 2 decimal places: 35 CNY is \"35.00\", never minor units \"3500\". Use null when unknown."},
+            "currency":currency,"account":nullable,"other_account":nullable,"category":nullable,
+            "time":nullable,"payee":{"type":"string"},"note":{"type":"string"}
+        }
+    });
+    let unit_price = "Major-currency price per unscaled share/unit as an exact decimal string with at most 6 decimal places, e.g. \"120.123456\" USD per share. Never scaled integer units.";
+    let trade_amount = json!({"type":["string","null"],"description":"Exact major-currency decimal string with at most 2 decimal places, e.g. \"12.34\" means 12.34 in the security currency. Never integer minor units. Use null when inapplicable."});
+    let trade = json!({
+        "type":"object","additionalProperties":false,"required":["security","currency","kind"],
+        "properties":{
+            "security":{"type":"string"},"currency":{"enum":["CNY","HKD","USD"],"type":"string"},
+            "kind":{"enum":["opening","buy","sell","dividend"],"type":"string"},
+            "quantity":{"type":["string","null"],"description":"Unscaled share or unit count as an exact decimal string with at most 6 decimal places. One share is \"1\", never the read-tool scaled value \"1000000\". Null for dividends."},
+            "unit_price":{"type":["string","null"],"description":unit_price},
+            "amount":trade_amount,"fee":trade_amount,"cash":nullable
+        }
+    });
+    let mut fields = json!({
+        "kind":{"type":"string","enum":["money","meal","weight","trade","balance","price","note","account","budget"]},
+        "day":{"type":"string"},
+        "time":{"type":["string","null"],"description":"Meal or weight only: explicit local HH:MM, otherwise null. For money use money.time."},
+        "money":{"anyOf":[money,{"type":"null"}]},
+        "meal":{"anyOf":[meal_schema(),{"type":"null"}]},
+        "slot":{"type":["string","null"],"enum":["breakfast","lunch","dinner","snack",null]},
+        "weight_kg":{"type":["number","null"]},
+        "trade":{"anyOf":[trade,{"type":"null"}]},
+        "balance":{"anyOf":[{"type":"object","additionalProperties":false,"required":["account","actual"],
+            "properties":{"account":{"type":"string"},"actual":{"type":"string","description":"Displayed balance in major currency as an exact decimal string with at most 2 decimal places, e.g. \"123.45\", never minor units \"12345\". A positive liability balance means debt owed; a negative one means credit."}}},{"type":"null"}]},
+        "price":{"anyOf":[{"type":"object","additionalProperties":false,"required":["security","currency","unit_price"],
+            "properties":{"security":{"type":"string"},"currency":{"enum":["CNY","HKD","USD"],"type":"string"},
+                "unit_price":{"type":"string","description":unit_price}}},{"type":"null"}]},
+        "note":nullable,
+        "account":{"anyOf":[{"type":"object","additionalProperties":false,"required":["name","purpose","currency","opening"],
+            "properties":{"name":{"type":"string"},
+                "purpose":{"enum":["cash","bank","wallet","brokerage","credit","loan"],"type":"string"},
+                "currency":{"enum":["CNY","HKD","USD"],"type":"string"},"opening":nullable}},{"type":"null"}]},
+        "budget":{"anyOf":[{"type":"object","additionalProperties":false,"required":["monthly"],
+            "properties":{"monthly":nullable}},{"type":"null"}]}
+    });
     if images {
         fields["images"] = json!({"type":"array","uniqueItems":true,"maxItems":capture::MAX_ATTACHMENTS,"items":{"type":"integer","minimum":1,"maximum":capture::MAX_ATTACHMENTS},"description":"Ordered 1-based image references for this transaction (money), meal or weight only. Use only relevant images. A shared image may appear on multiple records."});
     }
-    // Meal schema: keep only essential keys required and document every rule
-    // so tool calls do not fail on omitted optional nutrients or invented IDs.
-    let meal = &mut fields["meal"]["anyOf"][0];
-    meal["required"] = json!(["title", "foods"]);
-    meal["description"] = json!(
-        "One meal eaten. List every visible edible food and drink separately in foods; do not collapse multiple dishes into one item."
-    );
-    meal["properties"]["title"]["description"] =
-        json!("Short everyday meal name in the user's language.");
-    let foods = &mut meal["properties"]["foods"];
-    foods["minItems"] = json!(1);
-    foods["maxItems"] = json!(navi_health::nutrition::MAX_FOODS_PER_MEAL);
-    foods["description"] =
-        json!("Every visible edible food and drink in this meal as separate items (1 to 30).");
-    let food = &mut foods["items"];
-    food["required"] = json!(["name", "grams", "per_100g"]);
-    food["properties"]["name"]["description"] = json!("Food or drink name in the user's language.");
-    food["properties"]["grams"]["description"] =
-        json!("Estimated edible weight actually consumed, in grams (> 0, <= 5000).");
-    food["properties"]["catalog_id"]["description"] = json!(
-        "Omit or set null unless an exact bundled USDA catalog ID was explicitly supplied; never invent an ID."
-    );
-    food["properties"]["confidence"]["description"] =
-        json!("Optional portion confidence: high, medium, or low.");
-    let per_100g = &mut food["properties"]["per_100g"];
-    per_100g["required"] = json!(["kcal", "protein", "carbs", "fat"]);
-    per_100g["description"] = json!(
-        "Nutrients per 100 g edible food (never whole-serving totals). protein + carbs + fat <= 105. Optional fiber/sugars must be <= carbs; sat_fat <= fat; sodium_mg is in mg (0..40000)."
-    );
-    // Money / trade / balance / price descriptions and concise required sets.
-    fields["money"]["anyOf"][0]["required"] = json!(["kind", "currency"]);
-    fields["money"]["anyOf"][0]["properties"]["amount"]["description"] = json!(
-        "Exact major-currency decimal string, at most 2 decimal places: 35 CNY is \"35.00\", never minor units \"3500\". Use null when unknown."
-    );
-    fields["trade"]["anyOf"][0]["required"] = json!(["security", "currency", "kind"]);
-    fields["trade"]["anyOf"][0]["properties"]["quantity"]["description"] = json!(
-        "Unscaled share or unit count as an exact decimal string with at most 6 decimal places. One share is \"1\", never the read-tool scaled value \"1000000\". Null for dividends."
-    );
-    for kind in ["trade", "price"] {
-        fields[kind]["anyOf"][0]["properties"]["unit_price"]["description"] = json!(
-            "Major-currency price per unscaled share/unit as an exact decimal string with at most 6 decimal places, e.g. \"120.123456\" USD per share. Never scaled integer units."
-        );
-    }
-    for field in ["amount", "fee"] {
-        fields["trade"]["anyOf"][0]["properties"][field]["description"] = json!(
-            "Exact major-currency decimal string with at most 2 decimal places, e.g. \"12.34\" means 12.34 in the security currency. Never integer minor units. Use null when inapplicable."
-        );
-    }
-    fields["balance"]["anyOf"][0]["properties"]["actual"]["description"] = json!(
-        "Displayed balance in major currency as an exact decimal string with at most 2 decimal places, e.g. \"123.45\", never minor units \"12345\". A positive liability balance means debt owed; a negative one means credit."
-    );
+    let records = json!({
+        "type":"array","minItems":1,"maxItems":capture::MAX_RECORDS,
+        "items":{"type":"object","additionalProperties":false,"required":["kind","day"],
+            "properties":fields,"description":"Include only the payload matching kind (for meal, also set slot); omit or set null for unrelated payload fields."},
+        "description":"All records for this turn in one batch (1 to 10). Put every visible food/drink of a meal in meal.foods; put separate meals or record types as separate elements in records."
+    });
     json!({"type":"object","additionalProperties":false,
     "required":["text","records"],"properties":{
         "text":{"type":"string","minLength":1,"maxLength":capture::MAX_INPUT,

@@ -32,7 +32,11 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(PLAN.classify(["crates/navi-storage/src/lib.rs"]).domain,
                          {"navi-storage", "navi-finance", "navi-health"})
         self.assertEqual(PLAN.classify(["third_party/ppocr-v6-tiny/model.bin"]).domain, {"navi-ocr"})
-        self.assertEqual(PLAN.classify(["third_party/potion-zh-en/model.safetensors"]).domain, set())
+        for path in ("third_party/potion-zh-en/model.safetensors", "third_party/model2vec-rs/src/lib.rs"):
+            plan = PLAN.classify([path])
+            self.assertEqual(plan.domain, set())
+            self.assertEqual(plan.client, set(PLAN.CLIENT))
+            self.assertIn("lib", plan.quick)
         self.assertEqual(PLAN.classify(["crates/navi-health/tests/body.rs"]).client, set())
         self.assertIn("rust-business", PLAN.classify(["crates/navi-ocr/tests/fixtures/receipt.png"]).client)
         self.assertIn("core", PLAN.classify(["tool/asset_catalog/tests/fixtures/catalog-sample.ndjson"]).client)

@@ -66,7 +66,7 @@ fn state<T: Clone + 'static>() -> Signal<State<T>> {
 pub(in crate::extension_host) fn busy<T: Clone + 'static>() -> bool {
     state::<T>().with(|s| s.active.is_some())
 }
-pub(in crate::extension_host) fn review<T: Clone + 'static>() -> Option<Review<T>> {
+pub(crate) fn review<T: Clone + 'static>() -> Option<Review<T>> {
     state::<T>().with(|s| s.active.as_ref().map(|active| active.review.clone()))
 }
 
@@ -85,7 +85,7 @@ fn stop<T: Clone + 'static>(active: &Active<T>, reason: StopReason) {
     active.cancel.cancel();
 }
 
-pub(in crate::extension_host) fn watch<T: Clone + 'static>() {
+pub(crate) fn watch<T: Clone + 'static>() {
     effect(|| {
         let active = state::<T>().with(|s| s.active.clone());
         if let Some(active) = active
@@ -96,7 +96,7 @@ pub(in crate::extension_host) fn watch<T: Clone + 'static>() {
         }
     });
 }
-pub(in crate::extension_host) fn cancel<T: Clone + 'static>(ticket: u64) {
+pub(crate) fn cancel<T: Clone + 'static>(ticket: u64) {
     untracked(|| {
         if let Some(active) = state::<T>().with_untracked(|s| s.active.clone())
             && active.review.ticket == ticket
@@ -112,7 +112,7 @@ pub(in crate::extension_host) fn discard<T: Clone + 'static>() {
         }
     });
 }
-pub(in crate::extension_host) fn send<T: Clone + 'static>(ticket: u64) -> Result<(), String> {
+pub(crate) fn send<T: Clone + 'static>(ticket: u64) -> Result<(), String> {
     untracked(|| {
         let active = state::<T>()
             .with_untracked(|s| s.active.clone())

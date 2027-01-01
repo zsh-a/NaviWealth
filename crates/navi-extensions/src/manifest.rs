@@ -490,6 +490,13 @@ pub enum ManifestError {
 }
 
 impl Manifest {
+    pub(crate) fn review_spec(&self) -> Result<&crate::ReviewSpec, &'static str> {
+        self.inputs
+            .review
+            .as_ref()
+            .ok_or("missing Review input spec")
+    }
+
     /// A tracking library exposes a root list and an addressable detail per kind.
     pub fn has_tracker_page(&self) -> bool {
         self.owner_defined_kinds

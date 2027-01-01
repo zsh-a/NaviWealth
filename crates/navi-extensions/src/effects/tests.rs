@@ -313,6 +313,48 @@ fn record_proposals_check_batch_size_and_declared_kinds() {
 }
 
 #[test]
+fn health_series_drop_all_conflicts_but_preserve_authorized_empty_series() {
+    use crate::{HealthInput, HealthSeriesKind::*, HealthSpec};
+    let spec = HealthSpec {
+        days: 3,
+        series: vec![Weight, Garmin, Body, Nutrition],
+    };
+    let dates = Some(("2026-12-01".parse().unwrap(), "2026-12-03".parse().unwrap()));
+    let input: HealthInput = serde_json::from_value(json!({
+        "weight": [
+            {"day":"2026-12-03","kg":70.0},
+            {"day":"2026-12-02","kg":71.0},
+            {"day":"2026-12-01","kg":0.0},
+            {"day":"2026-12-02","kg":72.0},
+            {"day":"2026-12-01","kg":73.0},
+            {"day":"2026-12-02","kg":74.0}
+        ],
+        "garmin": [
+            {"day":"2026-12-02","sleep_score":101,"steps":100},
+            {"day":"2026-12-03","sleep_score":101},
+            {"day":"bad","steps":12}
+        ],
+        "body": [
+            {"day":"2026-12-01","body_fat_percent":20.0,"muscle_percent":50.0,"water_percent":55.0},
+            {"day":"2026-12-01","body_fat_percent":20.0,"muscle_percent":50.0,"water_percent":55.0}
+        ]
+    }))
+    .unwrap();
+    assert_eq!(
+        serde_json::to_value(input.clone().filter(&spec, dates)).unwrap(),
+        json!({
+            "weight":[{"day":"2026-12-01","kg":73.0},{"day":"2026-12-03","kg":70.0}],
+            "garmin":[{"day":"2026-12-02","steps":100}],
+            "body":[]
+        })
+    );
+    assert_eq!(
+        serde_json::to_value(input.filter(&spec, None)).unwrap(),
+        json!({"weight":[],"garmin":[],"body":[]})
+    );
+}
+
+#[test]
 fn health_queries_and_results_respect_inclusive_window_and_declared_series() {
     let mut manifest = manifest();
     manifest.permissions.push(Permission::ReadHealthSeries);

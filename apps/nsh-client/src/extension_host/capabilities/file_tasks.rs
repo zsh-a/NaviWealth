@@ -16,7 +16,10 @@ use nsh_core::{
     prelude::*,
 };
 
-use crate::{features::extensions::extension_proposal::ExtensionReceipt, i18n::catalog::copy};
+use crate::{
+    extension_host::bridge::consent::Failure,
+    features::extensions::extension_proposal::ExtensionReceipt, i18n::catalog::copy,
+};
 
 #[derive(Clone)]
 struct Active {
@@ -73,11 +76,6 @@ fn stale() -> String {
     .into()
 }
 
-pub(in crate::extension_host) enum Failure {
-    Cancelled,
-    Discarded,
-    Failed(String),
-}
 pub(in crate::extension_host) async fn request(
     source: ExtensionReceipt,
     task: &FileTask,

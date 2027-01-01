@@ -4,6 +4,7 @@
 use navi_storage::{TablePolicy, TableSpec};
 use std::collections::{BTreeMap, HashSet};
 
+pub mod capture;
 pub mod opening;
 mod purposes;
 pub use purposes::{account_purposes, create_if_new_with_purpose, set_account_purpose};
@@ -528,11 +529,7 @@ pub fn save_with_merchant_rule(
     use crate::account::AccountKind;
     use crate::import::audit::MappingChange;
     let tx = c.unchecked_transaction()?;
-    if tx.query_row(
-        "SELECT EXISTS(SELECT 1 FROM finance_import_drafts)",
-        [],
-        |r| r.get::<_, bool>(0),
-    )? {
+    if crate::import::store::has_draft(&tx)? {
         return Ok(MappingChange::Reviewing);
     }
     let mut rules = rules(&tx)?;
@@ -775,25 +772,13 @@ pub fn transactions(connection: &Connection) -> Result<Vec<Transaction>, Error> 
     Ok(result)
 }
 
-pub fn remove(connection: &Connection, id: &str) -> Result<Transaction, Error> {
-    Ok(remove_matching(connection, id, None)?.entry)
-}
-
 /// Deletes only the snapshot the owner confirmed, including its observation.
 pub fn remove_confirmed(
     connection: &Connection,
     expected: &Transaction,
 ) -> Result<RemovedTransaction, Error> {
-    remove_matching(connection, &expected.id, Some(expected))
-}
-
-fn remove_matching(
-    connection: &Connection,
-    id: &str,
-    expected: Option<&Transaction>,
-) -> Result<RemovedTransaction, Error> {
     let tx = connection.unchecked_transaction()?;
-    let removed = remove_in_transaction(&tx, id, expected)?;
+    let removed = remove_in_transaction(&tx, expected)?;
     tx.commit()?;
     Ok(removed)
 }
@@ -813,20 +798,36 @@ pub fn remove_plain_in_transaction(
     {
         return Err(Error::RecordChanged);
     }
-    remove_in_transaction(tx, id, Some(expected))?;
+    remove_in_transaction(tx, expected)?;
+    Ok(())
+}
+
+fn record_id_occupied(tx: &sqlite::Transaction<'_>, id: &str) -> sqlite::Result<bool> {
+    tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM finance_transactions WHERE id=?1)
+             OR EXISTS(SELECT 1 FROM finance_balance_checks WHERE id=?1)",
+        [id],
+        |r| r.get(0),
+    )
+}
+
+pub(crate) fn delete_entry_rows(tx: &sqlite::Transaction<'_>, id: &str) -> sqlite::Result<()> {
+    // Explicit deletion also works for test/host connections without FK enforcement.
+    tx.execute("DELETE FROM finance_postings WHERE transaction_id=?1", [id])?;
+    tx.execute("DELETE FROM finance_transactions WHERE id=?1", [id])?;
     Ok(())
 }
 
 fn remove_in_transaction(
     tx: &sqlite::Transaction<'_>,
-    id: &str,
-    expected: Option<&Transaction>,
+    expected: &Transaction,
 ) -> Result<RemovedTransaction, Error> {
+    let id = expected.id.as_str();
     let entry = transactions(tx)?
         .into_iter()
         .find(|t| t.id == id)
         .ok_or(Error::Missing)?;
-    if expected.is_some_and(|expected| expected != &entry) {
+    if expected != &entry {
         return Err(Error::RecordChanged);
     }
     require_regular_entry(&entry)?;
@@ -848,9 +849,7 @@ fn remove_in_transaction(
             [id],
         )?;
     }
-    // Explicit deletion also works for test/host connections without FK enforcement.
-    tx.execute("DELETE FROM finance_postings WHERE transaction_id=?1", [id])?;
-    tx.execute("DELETE FROM finance_transactions WHERE id=?1", [id])?;
+    delete_entry_rows(tx, id)?;
     tx.execute("DELETE FROM finance_balance_checks WHERE id=?1", [id])?;
 
     Ok(RemovedTransaction {
@@ -879,13 +878,7 @@ pub fn restore_in_transaction(
     let entry = &removed.entry;
     require_regular_entry(entry)?;
     validate_entry(entry)?;
-    let occupied: bool = tx.query_row(
-        "SELECT EXISTS(SELECT 1 FROM finance_transactions WHERE id=?1)
-             OR EXISTS(SELECT 1 FROM finance_balance_checks WHERE id=?1)",
-        [&entry.id],
-        |r| r.get(0),
-    )?;
-    if occupied {
+    if record_id_occupied(tx, &entry.id)? {
         return Err(Error::RecordChanged);
     }
     if let Source::Statement { provider, id } = &entry.source {
@@ -1221,9 +1214,6 @@ mod tests {
             assert!(!transactions(&db).unwrap().contains(&original));
             restore_removed(&db, &removed).unwrap();
             assert_eq!(ledger_snapshot(&db), before);
-            // The original public deletion API also removes its check atomically.
-            assert_eq!(remove(&db, &original.id).unwrap(), original);
-            assert_eq!(balance_checks(&db).unwrap(), [other_check]);
         }
     }
 
@@ -1239,8 +1229,6 @@ mod tests {
             remove_confirmed(&db, &original),
             Err(Error::Sql(_))
         ));
-        assert_eq!(ledger_snapshot(&db), before);
-        assert!(matches!(remove(&db, &original.id), Err(Error::Sql(_))));
         assert_eq!(ledger_snapshot(&db), before);
         db.execute_batch("DROP TRIGGER fail_delete_check").unwrap();
         let removed = remove_confirmed(&db, &original).unwrap();
@@ -1368,7 +1356,6 @@ mod tests {
         store::add_trade(&db, Some(&security), &trade, today).unwrap();
         let original = transactions(&db).unwrap().pop().unwrap();
         let before = ledger_snapshot(&db);
-        assert!(matches!(remove(&db, &original.id), Err(Error::Invalid(_))));
         assert!(matches!(
             remove_confirmed(&db, &original),
             Err(Error::Invalid(_))
@@ -1418,7 +1405,10 @@ mod tests {
         let rows = transactions(&db).unwrap();
         assert_eq!(rows, [entry("one", 9999), entry("two", 1)]);
         assert_eq!(journal::balances(&rows)[&defaults::expense("餐饮")], 10000);
-        assert_eq!(remove(&db, "one").unwrap(), entry("one", 9999));
+        assert_eq!(
+            remove_confirmed(&db, &rows[0]).unwrap().entry,
+            entry("one", 9999)
+        );
         assert_eq!(transactions(&db).unwrap(), [entry("two", 1)]);
         assert_eq!(
             db.query_row("SELECT count(*) FROM finance_postings", [], |r| r

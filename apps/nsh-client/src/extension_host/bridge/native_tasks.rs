@@ -88,11 +88,28 @@ impl Context {
         }
     }
 
-    fn finish(&self, discarded: &'static str) -> Result<(), String> {
+    fn finish<T>(
+        &self,
+        result: Result<T, consent::Failure>,
+        cancelled_event: &'static str,
+        discarded_event: &'static str,
+    ) -> Result<T, String> {
+        let result = match result {
+            Err(consent::Failure::Cancelled) => {
+                self.audit(cancelled_event);
+                return Err(cancelled());
+            }
+            Err(consent::Failure::Discarded) => {
+                self.audit(discarded_event);
+                return Err(consent::stale());
+            }
+            Err(consent::Failure::Failed(message)) => Err(message),
+            Ok(value) => Ok(value),
+        };
         if foreground() && self.current() {
-            Ok(())
+            result
         } else {
-            self.audit(discarded);
+            self.audit(discarded_event);
             Err(consent::stale())
         }
     }
@@ -116,40 +133,25 @@ pub(in crate::extension_host) async fn model(
         .ok_or_else(consent::stale)?;
     let input: Map<String, Value> = serde_json::from_value(input).map_err(|_| consent::stale())?;
     let source = ctx.receipt();
-    match model_tasks::request(source.clone(), declared, &input, ctx.guard()).await {
-        Ok(reply) => {
-            ctx.finish("model-task-discarded")?;
-            if crate::features::settings::preferences::ready_account()
-                .is_none_or(|account| account.fingerprint() != reply.target)
-            {
-                ctx.audit("model-task-discarded");
-                return Err(consent::stale());
-            }
-            let receipt = ModelTaskReceipt {
-                source,
-                task: declared.clone(),
-                input,
-                value: reply.value.clone(),
-                model: reply.model,
-            };
-            // Persist the checked receipt before the module sees the reply.
-            crate::features::assistant::save_model_task(receipt, reply.target)?;
-            ctx.audit("model-task-completed");
-            Ok(Value::Object(reply.value))
-        }
-        Err(model_tasks::Failure::Cancelled) => {
-            ctx.audit("model-task-cancelled");
-            Err(cancelled())
-        }
-        Err(model_tasks::Failure::Discarded) => {
-            ctx.audit("model-task-discarded");
-            Err(consent::stale())
-        }
-        Err(model_tasks::Failure::Failed(message)) => {
-            ctx.finish("model-task-discarded")?;
-            Err(message)
-        }
+    let response = model_tasks::request(source.clone(), declared, &input, ctx.guard()).await;
+    let reply = ctx.finish(response, "model-task-cancelled", "model-task-discarded")?;
+    if crate::features::settings::preferences::ready_account()
+        .is_none_or(|account| account.fingerprint() != reply.target)
+    {
+        ctx.audit("model-task-discarded");
+        return Err(consent::stale());
     }
+    let receipt = ModelTaskReceipt {
+        source,
+        task: declared.clone(),
+        input,
+        value: reply.value.clone(),
+        model: reply.model,
+    };
+    // Persist the checked receipt before the module sees the reply.
+    crate::features::assistant::save_model_task(receipt, reply.target)?;
+    ctx.audit("model-task-completed");
+    Ok(Value::Object(reply.value))
 }
 
 pub(in crate::extension_host) async fn file(
@@ -163,25 +165,10 @@ pub(in crate::extension_host) async fn file(
         .manifest()
         .file_task(&task)
         .ok_or_else(consent::stale)?;
-    match file_tasks::request(ctx.receipt(), declared, ctx.guard()).await {
-        Ok(file) => {
-            ctx.finish("file-task-discarded")?;
-            ctx.audit("file-task-completed");
-            serde_json::to_value(file).map_err(|error| error.to_string())
-        }
-        Err(file_tasks::Failure::Cancelled) => {
-            ctx.audit("file-task-cancelled");
-            Err(cancelled())
-        }
-        Err(file_tasks::Failure::Discarded) => {
-            ctx.audit("file-task-discarded");
-            Err(consent::stale())
-        }
-        Err(file_tasks::Failure::Failed(message)) => {
-            ctx.finish("file-task-discarded")?;
-            Err(message)
-        }
-    }
+    let response = file_tasks::request(ctx.receipt(), declared, ctx.guard()).await;
+    let file = ctx.finish(response, "file-task-cancelled", "file-task-discarded")?;
+    ctx.audit("file-task-completed");
+    serde_json::to_value(file).map_err(|error| error.to_string())
 }
 
 pub(in crate::extension_host) async fn source(
@@ -197,23 +184,8 @@ pub(in crate::extension_host) async fn source(
         .source_task(&task)
         .ok_or_else(consent::stale)?;
     let input = serde_json::from_value(input).map_err(|_| consent::stale())?;
-    match source_tasks::request(ctx.receipt(), declared, input, ctx.guard()).await {
-        Ok(result) => {
-            ctx.finish("source-task-discarded")?;
-            ctx.audit("source-task-completed");
-            serde_json::to_value(result).map_err(|error| error.to_string())
-        }
-        Err(source_tasks::Failure::Cancelled) => {
-            ctx.audit("source-task-cancelled");
-            Err(cancelled())
-        }
-        Err(source_tasks::Failure::Discarded) => {
-            ctx.audit("source-task-discarded");
-            Err(consent::stale())
-        }
-        Err(source_tasks::Failure::Failed(message)) => {
-            ctx.finish("source-task-discarded")?;
-            Err(message)
-        }
-    }
+    let response = source_tasks::request(ctx.receipt(), declared, input, ctx.guard()).await;
+    let result = ctx.finish(response, "source-task-cancelled", "source-task-discarded")?;
+    ctx.audit("source-task-completed");
+    serde_json::to_value(result).map_err(|error| error.to_string())
 }

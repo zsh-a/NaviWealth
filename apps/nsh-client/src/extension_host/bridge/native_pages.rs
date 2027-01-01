@@ -164,6 +164,19 @@ fn module_ref(owner: &Extension) -> Value {
     })
 }
 
+fn contribution_modules(slot: Slot, scope: &Scope) -> Vec<Value> {
+    crate::extension_host::installed()
+        .iter()
+        .filter(|owner| {
+            owner.enabled
+                && owner.manifest().slots.contains(&slot)
+                && crate::extension_host::registry::pairs::snapshot(owner.manifest(), scope)
+                    .is_some()
+        })
+        .map(module_ref)
+        .collect()
+}
+
 fn page_ref(id: &str) -> Option<Value> {
     let owner = crate::extension_host::get(id)?;
     (owner.enabled && owner.manifest().slots.contains(&Slot::ExtensionPage))
@@ -767,19 +780,7 @@ impl NativePages {
             let Some((slot, child_scope, active)) = current else {
                 return json!({"active":false,"scope":null,"modules":[]});
             };
-            let modules = crate::extension_host::installed()
-                .iter()
-                .filter(|owner| {
-                    owner.enabled
-                        && owner.manifest().slots.contains(&slot)
-                        && crate::extension_host::registry::pairs::snapshot(
-                            owner.manifest(),
-                            &child_scope,
-                        )
-                        .is_some()
-                })
-                .map(module_ref)
-                .collect::<Vec<_>>();
+            let modules = contribution_modules(slot, &child_scope);
             json!({"active":active && !crate::shell::record_actions::overlay_open(), "scope":child_scope, "modules":modules})
         }))
     }
@@ -792,19 +793,7 @@ impl NativePages {
             else {
                 return Value::Null;
             };
-            let modules = crate::extension_host::installed()
-                .iter()
-                .filter(|owner| {
-                    owner.enabled
-                        && owner.manifest().slots.contains(&slot)
-                        && crate::extension_host::registry::pairs::snapshot(
-                            owner.manifest(),
-                            &scope,
-                        )
-                        .is_some()
-                })
-                .map(module_ref)
-                .collect::<Vec<_>>();
+            let modules = contribution_modules(slot, &scope);
             json!({"scope":scope,"modules":modules})
         })
     }
@@ -876,14 +865,10 @@ impl NativePages {
             return Err("This extension setting has changed".into());
         }
         storage.insert(key.clone(), value);
-        if serde_json::to_vec(&storage)
-            .map_err(|error| error.to_string())?
-            .len()
-            > navi_extensions::MAX_STORAGE
-        {
+        let body = serde_json::to_string(&storage).map_err(|error| error.to_string())?;
+        if body.len() > navi_extensions::MAX_STORAGE {
             return Err("extension storage limit exceeded".into());
         }
-        let body = serde_json::to_string(&storage).map_err(|error| error.to_string())?;
         crate::extension_host::with_db(|connection| {
             let tx = connection.unchecked_transaction()?;
             crate::extension_host::allocation_targets::sync_preference(
@@ -1317,7 +1302,7 @@ mod tests {
             tab: PageTab::Review,
         };
         let review_query = Query::ReviewSummary { selection };
-        let review_sources = query_sources::sources(&review_query);
+        let review_sources = query_sources::sources_for(&review_query, review_owner.manifest());
         let revision = data_revision("review-overview".into(), review.clone(), review_sources);
         let before = revision.get();
         let finance_query = Query::ReviewFinanceDetail {
@@ -1332,7 +1317,7 @@ mod tests {
         let finance_revision = data_revision(
             "review-overview".into(),
             review.clone(),
-            query_sources::sources(&finance_query),
+            query_sources::sources_for(&finance_query, review_owner.manifest()),
         );
         let finance_before = finance_revision.get();
         let same_subscription =
@@ -1345,11 +1330,14 @@ mod tests {
         let assets = Scope::Tab {
             tab: PageTab::Assets,
         };
-        let assets_sources = query_sources::sources(&Query::PortfolioHistory {
-            currency: Default::default(),
-            from: today.to_string(),
-            to: today.to_string(),
-        });
+        let assets_sources = query_sources::sources_for(
+            &Query::PortfolioHistory {
+                currency: Default::default(),
+                from: today.to_string(),
+                to: today.to_string(),
+            },
+            assets_owner.manifest(),
+        );
         let assets_revision = data_revision("asset-overview".into(), assets, assets_sources);
         let assets_before = assets_revision.get();
         assert!(weights::set(today, 72.0));

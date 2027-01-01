@@ -89,10 +89,7 @@ impl<'a> Reporting<'a> {
             if currency == Currency::CNY {
                 return Ok(RATE_SCALE);
             }
-            self.rates
-                .iter()
-                .filter(|r| r.currency == currency && r.day <= day && r.rate > 0)
-                .max_by_key(|r| r.day)
+            latest_rate(self.rates, currency, day)
                 .map(|r| r.rate)
                 .ok_or(currency)
         };
@@ -166,26 +163,6 @@ pub fn save_rates_in(
     }
     Ok(updated)
 }
-pub fn rate_on(
-    conn: &Connection,
-    currency: Currency,
-    day: Date,
-) -> Result<Option<FxRate>, FxError> {
-    if currency == Currency::CNY {
-        return Ok(Some(FxRate {
-            currency,
-            day,
-            rate: RATE_SCALE,
-            source: "base".into(),
-        }));
-    }
-    let mut q = conn.prepare(
-        "SELECT currency,day,rate,source FROM finance_fx_rates
-         WHERE currency=?1 AND day<=?2 ORDER BY day DESC LIMIT 1",
-    )?;
-    let mut rows = q.query(params![currency.code(), day.to_string()])?;
-    rows.next()?.map(read_rate).transpose()
-}
 fn read_rate(row: &navi_storage::sqlite::Row<'_>) -> Result<FxRate, FxError> {
     let code: String = row.get(0)?;
     let currency = Currency::parse(&code).ok_or(FxError::Invalid)?;
@@ -233,11 +210,14 @@ pub fn rate_in(rates: &[FxRate], currency: Currency, day: Date) -> Option<FxRate
             source: "base".into(),
         });
     }
+    latest_rate(rates, currency, day).cloned()
+}
+
+fn latest_rate(rates: &[FxRate], currency: Currency, day: Date) -> Option<&FxRate> {
     rates
         .iter()
         .filter(|r| r.currency == currency && r.day <= day && r.rate > 0)
         .max_by_key(|r| r.day)
-        .cloned()
 }
 
 /// Dated evidence for a selected foreign-currency interval. A rate effective
@@ -359,7 +339,7 @@ mod tests {
     fn dated_rates_missing_future_and_rounding_are_explicit() {
         let db = navi_storage::memory(&[crate::SCHEMA]).unwrap();
         let day = date(2026, 7, 1);
-        assert!(rate_on(&db, Currency::USD, day).unwrap().is_none());
+        assert!(rate_in(&rates(&db).unwrap(), Currency::USD, day).is_none());
         save_rate(
             &db,
             &FxRate {
@@ -370,10 +350,10 @@ mod tests {
             },
         )
         .unwrap();
-        assert!(rate_on(&db, Currency::USD, day).unwrap().is_none());
+        let saved = rates(&db).unwrap();
+        assert!(rate_in(&saved, Currency::USD, day).is_none());
         assert_eq!(
-            rate_on(&db, Currency::USD, day.tomorrow().unwrap())
-                .unwrap()
+            rate_in(&saved, Currency::USD, day.tomorrow().unwrap())
                 .unwrap()
                 .rate,
             7_123_456
@@ -382,7 +362,7 @@ mod tests {
         assert_eq!(convert_to_cny(-1, 1_500_000).unwrap(), -2);
         assert!(convert_to_cny(i64::MAX, i64::MAX).is_err());
         assert_eq!(
-            rate_on(&db, Currency::CNY, day).unwrap().unwrap().rate,
+            rate_in(&saved, Currency::CNY, day).unwrap().rate,
             RATE_SCALE
         );
     }

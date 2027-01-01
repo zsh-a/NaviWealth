@@ -8,12 +8,13 @@ use navi_finance::{
     currency::Currency,
     holdings::{self, Book, Quote, Security, Trade, store},
     journal, repository,
+    repository::capture as ledger_capture,
 };
 use navi_health::{
     meal::{Day, Meal},
     store::body,
 };
-use rusqlite::{Connection, OptionalExtension, Transaction, params};
+use rusqlite::Connection;
 use std::{
     borrow::Cow,
     collections::{HashMap, HashSet},
@@ -349,7 +350,7 @@ pub fn record_issue(draft: &Draft, index: usize) -> Option<CaptureIssue> {
             ) else {
                 return Some(UnknownSecurity);
             };
-            db::with(|c| manual_price(c, &held.id, *day))
+            db::with(|c| store::manual_price(c, &held.id, day.0))
                 .and_then(Result::ok)
                 .flatten()
                 .map(|_| ExistingPrice)
@@ -368,15 +369,6 @@ pub fn record_issue(draft: &Draft, index: usize) -> Option<CaptureIssue> {
         }
         _ => None,
     }
-}
-
-fn manual_price(c: &Connection, security: &str, day: Day) -> rusqlite::Result<Option<i64>> {
-    c.query_row(
-        "SELECT price FROM finance_quotes WHERE security=?1 AND day=?2",
-        params![security, day.to_string()],
-        |r| r.get(0),
-    )
-    .optional()
 }
 
 /// Uses the same journal constructors and holdings replay as confirmation. Apply
@@ -534,7 +526,7 @@ impl CaptureUndo {
                     }
                     Written::Trade(trade) => book.trades.contains(trade),
                     Written::Price(quote, revision) => {
-                        quote_revision(c, &quote.security, Day(quote.day))
+                        store::quote_revision(c, &quote.security, quote.day)
                             .is_ok_and(|current| current == *revision)
                     }
                     Written::Meal(meal, bill) => {
@@ -670,7 +662,7 @@ fn commit_in(
             } => {
                 let mut t = money.transaction(entry(draft, i, *day), day.0)?;
                 t.time_unknown = money.time.is_none() && *day != captured;
-                vacant_id(&tx, &id)?;
+                ledger_capture::require_vacant(&tx, &id)?;
                 repository::save_in_transaction(&tx, &t)?;
                 attachments::replace(&tx, "transaction", &id, &files)?;
                 undo.files.push(("transaction", id, files));
@@ -797,7 +789,7 @@ fn commit_in(
                 account,
                 actual,
             } => {
-                vacant_id(&tx, &id)?;
+                ledger_capture::require_vacant(&tx, &id)?;
                 let check = repository::BalanceCheck {
                     id,
                     account: account.clone(),
@@ -830,7 +822,7 @@ fn commit_in(
                     &navi_finance::catalog::bindings(&tx)?,
                 )
                 .ok_or("unknown or ambiguous holding")?;
-                if manual_price(&tx, &held.id, *day)?.is_some() {
+                if store::manual_price(&tx, &held.id, day.0)?.is_some() {
                     return Err("existing manual price".into());
                 }
                 let q = Quote {
@@ -839,8 +831,10 @@ fn commit_in(
                     price: *price,
                 };
                 store::set_quote_in_transaction(&tx, &q, today.0)?;
-                undo.written
-                    .push(Written::Price(q, quote_revision(&tx, &held.id, *day)?));
+                undo.written.push(Written::Price(
+                    q,
+                    store::quote_revision(&tx, &held.id, day.0)?,
+                ));
             }
             Record::Account {
                 day,
@@ -852,7 +846,7 @@ fn commit_in(
                     return Err("account exists".into());
                 }
                 if let Some(actual) = opening {
-                    vacant_id(&tx, &id)?;
+                    ledger_capture::require_vacant(&tx, &id)?;
                     let check = repository::BalanceCheck {
                         id,
                         account: account.clone(),
@@ -927,16 +921,6 @@ fn commit_in(
     Ok(undo)
 }
 
-fn vacant_id(tx: &Transaction<'_>, id: &str) -> BatchResult<()> {
-    let used:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM finance_transactions WHERE id=?1) OR EXISTS(SELECT 1 FROM finance_balance_checks WHERE id=?1)",[id],|r|r.get(0))?;
-    if used {
-        return Err("record identity already exists".into());
-    }
-    Ok(())
-}
-fn quote_revision(c: &Connection, security: &str, day: Day) -> rusqlite::Result<i64> {
-    c.query_row("SELECT max(id) FROM finance_price_audit WHERE kind='manual_quote' AND item_key=?1 AND day=?2",params![security,day.to_string()],|r|r.get(0))
-}
 pub fn undo(receipt: &CaptureUndo) -> Result<(), String> {
     db::with(|c| undo_in(c, receipt))
         .ok_or("database unavailable")?
@@ -982,24 +966,15 @@ fn undo_in(c: &Connection, receipt: &CaptureUndo) -> BatchResult<()> {
     }
     for written in receipt.written.iter().rev() {
         match written {
-            Written::Money(t) => remove_entry(&tx, t)?,
+            Written::Money(t) => ledger_capture::undo_entry(&tx, t)?,
             Written::Balance(check, adjustment) => {
-                if !repository::balance_checks(&tx)?.contains(check) {
-                    return Err("balance check changed".into());
-                }
-                if let Some(t) = adjustment {
-                    remove_entry(&tx, t)?;
-                }
-                tx.execute(
-                    "DELETE FROM finance_balance_checks WHERE id=?1",
-                    [&check.id],
-                )?;
+                ledger_capture::undo_balance(&tx, check, adjustment.as_ref())?
             }
             Written::Trade(t) => {
                 store::remove_trade_in_transaction(&tx, &t.id)?;
             }
             Written::Price(q, revision) => {
-                if quote_revision(&tx, &q.security, Day(q.day))? != *revision {
+                if store::quote_revision(&tx, &q.security, q.day)? != *revision {
                     return Err("price changed".into());
                 }
                 store::retract_quote(&tx, q)?;
@@ -1013,7 +988,7 @@ fn undo_in(c: &Connection, receipt: &CaptureUndo) -> BatchResult<()> {
                 if crate::features::dining::for_meal(&tx, &meal.id)? != *bill {
                     return Err("meal payment changed".into());
                 }
-                if navi_health::store::remove_meal_in(&tx, &meal.id, Some(meal))?.is_none() {
+                if navi_health::store::remove_meal_in(&tx, meal)?.is_none() {
                     return Err("meal changed".into());
                 }
             }
@@ -1031,28 +1006,11 @@ fn undo_in(c: &Connection, receipt: &CaptureUndo) -> BatchResult<()> {
             }
         }
     }
-    for (s, binding) in &receipt.created_securities {
-        // Price revisions identify their instrument by this stable holding ID.
-        // Even a subsequently retracted quote must keep its audit provenance.
-        let has_price_audit:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM finance_price_audit WHERE kind!='fx_rate' AND item_key=?1)",[&s.id],|r|r.get(0))?;
-        if has_price_audit
-            || !store::load(&tx)?.securities.contains(s)
-            || !navi_finance::catalog::bindings(&tx)?.contains(binding)
-        {
-            return Err("holding changed".into());
-        }
-        tx.execute(
-            "DELETE FROM finance_security_bindings WHERE security=?1",
-            [&s.id],
-        )?;
-        tx.execute("DELETE FROM finance_securities WHERE id=?1", [&s.id])?;
-    }
-    for account in &receipt.created_accounts {
-        tx.execute(
-            "DELETE FROM finance_accounts WHERE name=?1",
-            [account.as_str()],
-        )?;
-    }
+    ledger_capture::undo_created_accounts(
+        &tx,
+        &receipt.created_securities,
+        &receipt.created_accounts,
+    )?;
     crate::features::assistant::persistence::record_capture_outcome(
         &tx,
         &receipt.capture_id,
@@ -1060,17 +1018,6 @@ fn undo_in(c: &Connection, receipt: &CaptureUndo) -> BatchResult<()> {
         crate::features::assistant::persistence::RecordStatus::Undone,
     )?;
     tx.commit()?;
-    Ok(())
-}
-fn remove_entry(tx: &Transaction<'_>, entry: &journal::Transaction) -> BatchResult<()> {
-    if !repository::transactions(tx)?.contains(entry) {
-        return Err("ledger entry changed".into());
-    }
-    tx.execute(
-        "DELETE FROM finance_postings WHERE transaction_id=?1",
-        [&entry.id],
-    )?;
-    tx.execute("DELETE FROM finance_transactions WHERE id=?1", [&entry.id])?;
     Ok(())
 }
 

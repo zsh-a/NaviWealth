@@ -1,7 +1,4 @@
 /** AFU-WL/Welland live protocol. Wire fixtures documented at Mzdyl/ant-afu-welland-scale. */
-export const SERVICE = "0000ffb0-0000-1000-8000-00805f9b34fb";
-export const WRITE = "0000ffb1-0000-1000-8000-00805f9b34fb";
-export const NOTIFY = "0000ffb2-0000-1000-8000-00805f9b34fb";
 export interface Identity {
   deviceType: number;
   protocolVersion: number;

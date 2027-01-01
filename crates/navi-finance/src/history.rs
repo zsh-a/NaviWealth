@@ -486,26 +486,6 @@ pub(crate) fn record(
     Ok(())
 }
 
-/// Identify a final daily close used by the valued book. Manual ties remain explicit.
-pub fn effective_bar(
-    c: &Connection,
-    q: &crate::holdings::Quote,
-) -> Result<Option<DailyBar>, Error> {
-    if has_manual_price(c, q)? {
-        return Ok(None);
-    }
-    let binding = catalog::bindings(c)
-        .map_err(|_| Error::Invalid)?
-        .into_iter()
-        .find(|b| b.security == q.security);
-    let Some(binding) = binding else {
-        return Ok(None);
-    };
-    Ok(bars(c, &binding, q.day, q.day)?
-        .into_iter()
-        .find(|b| b.close == q.price))
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CloseKey {
     pub market: String,
@@ -531,10 +511,7 @@ pub struct CloseGroup {
 }
 
 type Listing = (String, String, String);
-fn current_listing(c: &Connection, security: Option<&str>) -> Result<Option<Listing>, Error> {
-    let Some(id) = security else {
-        return Ok(None);
-    };
+fn current_listing(c: &Connection, id: &str) -> Result<Option<Listing>, Error> {
     catalog::bindings(c)
         .map_err(|_| Error::Invalid)?
         .into_iter()
@@ -608,7 +585,7 @@ pub fn close_versions_page(
     if limit == 0 {
         return Err(Error::Invalid);
     }
-    if current_listing(c, Some(security))?.is_none_or(|binding| {
+    if current_listing(c, security)?.is_none_or(|binding| {
         binding != (key.market.clone(), key.symbol.clone(), key.currency.clone())
     }) {
         return Err(Error::Invalid);
@@ -630,54 +607,6 @@ pub fn close_versions_page(
         items.push(read_bar(row)?);
     }
     Ok(ArchivePage { total, items })
-}
-
-/// The newest listing/dates and all their revisions, oldest revision first within a date.
-pub fn daily_history(
-    c: &Connection,
-    security: Option<&str>,
-    limit: i64,
-) -> Result<Vec<Vec<DailyBar>>, Error> {
-    let binding = current_listing(c, security)?;
-    if security.is_some() && binding.is_none() {
-        return Ok(vec![]);
-    }
-    let mut q = c.prepare(
-        "WITH dates AS (
-             SELECT DISTINCT day,market,symbol,currency FROM finance_daily_bars
-             WHERE ?1 IS NULL OR (market=?1 AND symbol=?2 AND currency=?3)
-             ORDER BY day DESC,market,symbol,currency LIMIT ?4
-         )
-         SELECT b.market,b.symbol,b.currency,b.provider,b.day,b.open,b.high,b.low,b.close,b.volume,b.fetched_at
-         FROM dates JOIN finance_daily_bars b USING(day,market,symbol,currency)
-         ORDER BY b.day DESC,b.market,b.symbol,b.currency,b.revision"
-    )?;
-    let mut rows = q.query(params![
-        binding.as_ref().map(|b| &b.0),
-        binding.as_ref().map(|b| &b.1),
-        binding.as_ref().map(|b| &b.2),
-        limit
-    ])?;
-    let mut groups: Vec<Vec<DailyBar>> = Vec::new();
-    while let Some(row) = rows.next()? {
-        let bar = read_bar(row)?;
-        if let Some(group) = groups.last_mut()
-            && group.first().is_some_and(|r| {
-                r.day == bar.day
-                    && r.market == bar.market
-                    && r.symbol == bar.symbol
-                    && r.currency == bar.currency
-            })
-        {
-            group.push(bar);
-        } else {
-            groups.push(vec![bar]);
-        }
-    }
-    for group in &mut groups {
-        group.sort_by_key(|r| r.fetched_at);
-    }
-    Ok(groups)
 }
 
 /// Manual observations win ties with market marks and daily closes.

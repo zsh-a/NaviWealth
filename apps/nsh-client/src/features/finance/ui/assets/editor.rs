@@ -1,3 +1,4 @@
+use super::super::guarded;
 use crate::{
     features::finance::{ledger as finance, ui::account_purpose},
     i18n::{catalog::copy, s},
@@ -192,23 +193,6 @@ pub(super) fn guarded_close(
     dirty: impl Fn() -> bool + Copy + 'static,
 ) -> impl Fn() + Copy {
     guarded(dirty, move || open.set(false))
-}
-
-/// Runs `close` at once when nothing changed; otherwise only after the owner
-/// confirms discarding the edit.
-fn guarded(
-    dirty: impl Fn() -> bool + Copy + 'static,
-    close: impl Fn() + Copy + 'static,
-) -> impl Fn() + Copy {
-    let asking = signal(false);
-    move || {
-        dismiss_keyboard();
-        if !dirty() {
-            close();
-            return;
-        }
-        crate::ui::feedback::confirm_discard(asking, close);
-    }
 }
 
 /// Edit the name and purpose of an existing account. Its accounting side and

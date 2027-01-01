@@ -16,5 +16,5 @@ python3 third_party/potion-zh-en/pack.py /path/to/download
 ```
 
 Commit both outputs together. The app uses Model2Vec locally, with no model
-downloads at build time or on the phone. Recheck the [retrieval contract](../../docs/architecture/personal-agent.md)
+downloads at build time or on the phone. Recheck the [retrieval contract](../../docs/architecture/agent/memory.md)
 and the Rust recall tests after changing the vocabulary or weights.

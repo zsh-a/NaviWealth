@@ -29,16 +29,18 @@ internal object PaymentScreenExtractor {
     private val TIME_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
 
     private val INLINE_KV = Regex("^([^:：]{1,20})[:：]\\s*(.*)$")
-    private val TIME_FULL = Regex("^(\\d{4})[-/](\\d{1,2})[-/](\\d{1,2})[ T](\\d{2}:\\d{2}:\\d{2})$")
-    private val TIME_MINUTE = Regex("^(\\d{4})[-/](\\d{1,2})[-/](\\d{1,2})[ T](\\d{2}:\\d{2})$")
-    private val TIME_CN_FULL = Regex("^(\\d{4})年(\\d{1,2})月(\\d{1,2})日\\s*(\\d{2}:\\d{2}:\\d{2})$")
-    private val TIME_CN_MINUTE = Regex("^(\\d{4})年(\\d{1,2})月(\\d{1,2})日\\s*(\\d{2}:\\d{2})$")
+    private const val CLOCK = "(\\d{2}:\\d{2}(?::\\d{2})?)"
+    private val TIME_NUMERIC = Regex("^(\\d{4})[-/](\\d{1,2})[-/](\\d{1,2})[ T]$CLOCK$")
+    private val TIME_CHINESE = Regex("^(\\d{4})年(\\d{1,2})月(\\d{1,2})日\\s*$CLOCK$")
     private val REF_PATTERN = Regex("^[0-9A-Za-z][0-9A-Za-z_-]{2,127}$")
-    private val CURRENCY_AMOUNT = Regex("^-?[¥￥]\\s*(\\d{1,3}(?:,\\d{3})*(?:\\.\\d{1,2})?|\\d+(?:\\.\\d{1,2})?)$")
-    private val YUAN_AMOUNT = Regex("^-?(\\d{1,3}(?:,\\d{3})*(?:\\.\\d{1,2})?|\\d+(?:\\.\\d{1,2})?)\\s*元$")
-    private val EXPENSE_PREFIX_AMOUNT = Regex("^(?:支出|实付|付款)\\s*[¥￥]?\\s*(\\d{1,3}(?:,\\d{3})*(?:\\.\\d{1,2})?|\\d+(?:\\.\\d{1,2})?)\\s*元?$")
-    private val SIGNED_EXPENSE_AMOUNT = Regex("^-(\\d{1,3}(?:,\\d{3})*(?:\\.\\d{1,2})?|\\d+(?:\\.\\d{1,2})?)$")
-    private val PLAIN_AMOUNT = Regex("^(\\d{1,3}(?:,\\d{3})*(?:\\.\\d{1,2})?|\\d+(?:\\.\\d{1,2})?)$")
+    private const val DECIMAL = "(\\d{1,3}(?:,\\d{3})*(?:\\.\\d{1,2})?|\\d+(?:\\.\\d{1,2})?)"
+    private val CURRENCY_AMOUNT = Regex("^-?[¥￥]\\s*$DECIMAL$")
+    private val YUAN_AMOUNT = Regex("^-?$DECIMAL\\s*元$")
+    private val EXPENSE_PREFIX_AMOUNT = Regex("^(?:支出|实付|付款)\\s*[¥￥]?\\s*$DECIMAL\\s*元?$")
+    private val SIGNED_EXPENSE_AMOUNT = Regex("^-$DECIMAL$")
+    private val PLAIN_AMOUNT = Regex("^$DECIMAL$")
+    private val HEADER_AMOUNTS = listOf(EXPENSE_PREFIX_AMOUNT, SIGNED_EXPENSE_AMOUNT, CURRENCY_AMOUNT, YUAN_AMOUNT)
+    private val FIELD_AMOUNTS = HEADER_AMOUNTS + PLAIN_AMOUNT
     private val POSITIVE_AMOUNT = Regex("^(?:\\+[¥￥]?|(?:收入|收款|退款)\\s*[¥￥]?)\\s*\\d[\\d,]*(?:\\.\\d{1,2})?元?$")
 
     private val SUCCESS_STATUSES = setOf("支付成功", "交易成功", "付款成功", "已支付", "已扣款", "对方已收钱")
@@ -381,10 +383,9 @@ internal object PaymentScreenExtractor {
             val node = nodes[i]
             if (POSITIVE_AMOUNT.matches(node)) return null
             if (isPromo(node)) continue
-            EXPENSE_PREFIX_AMOUNT.matchEntire(node)?.let { return parseDecimalToMinor(it.groupValues[1]) }
-            SIGNED_EXPENSE_AMOUNT.matchEntire(node)?.let { return parseDecimalToMinor(it.groupValues[1]) }
-            CURRENCY_AMOUNT.matchEntire(node)?.let { return parseDecimalToMinor(it.groupValues[1]) }
-            YUAN_AMOUNT.matchEntire(node)?.let { return parseDecimalToMinor(it.groupValues[1]) }
+            HEADER_AMOUNTS.firstNotNullOfOrNull { it.matchEntire(node) }?.let {
+                return parseDecimalToMinor(it.groupValues[1])
+            }
             if ((node == "-" || node == "¥" || node == "￥" || node == "-¥" || node == "-￥") && i + 1 < limit) {
                 PLAIN_AMOUNT.matchEntire(nodes[i + 1])?.let { return parseDecimalToMinor(it.groupValues[1]) }
             }
@@ -467,27 +468,15 @@ internal object PaymentScreenExtractor {
         if (node in CHROME_TEXTS || node in ALL_KNOWN_KEYS || node in REJECT_EXACT || AMOUNT_FIELD.matches(node) || MERGED_SUCCESS.matches(node)) return false
         if (isPromo(node)) return false
         if (INLINE_KV.matches(node)) return false
-        if (CURRENCY_AMOUNT.matches(node) || YUAN_AMOUNT.matches(node) ||
-            EXPENSE_PREFIX_AMOUNT.matches(node) ||
-            SIGNED_EXPENSE_AMOUNT.matches(node) || PLAIN_AMOUNT.matches(node) ||
-            POSITIVE_AMOUNT.matches(node)
-        ) {
-            return false
-        }
+        if (FIELD_AMOUNTS.any { it.matches(node) } || POSITIVE_AMOUNT.matches(node)) return false
         if (normalizeTimestamp(node) != null) return false
         return true
     }
 
     private fun isPromo(node: String): Boolean = PROMO_KEYWORDS.any { node.contains(it) }
 
-    private fun parseCurrencyOrPlainMinor(raw: String): Long? {
-        EXPENSE_PREFIX_AMOUNT.matchEntire(raw)?.let { return parseDecimalToMinor(it.groupValues[1]) }
-        CURRENCY_AMOUNT.matchEntire(raw)?.let { return parseDecimalToMinor(it.groupValues[1]) }
-        YUAN_AMOUNT.matchEntire(raw)?.let { return parseDecimalToMinor(it.groupValues[1]) }
-        SIGNED_EXPENSE_AMOUNT.matchEntire(raw)?.let { return parseDecimalToMinor(it.groupValues[1]) }
-        PLAIN_AMOUNT.matchEntire(raw)?.let { return parseDecimalToMinor(it.groupValues[1]) }
-        return null
-    }
+    private fun parseCurrencyOrPlainMinor(raw: String): Long? =
+        FIELD_AMOUNTS.firstNotNullOfOrNull { it.matchEntire(raw) }?.let { parseDecimalToMinor(it.groupValues[1]) }
 
     private fun parseDecimalToMinor(decimal: String): Long? = try {
         val cleaned = decimal.replace(",", "")
@@ -504,22 +493,9 @@ internal object PaymentScreenExtractor {
     }
 
     private fun normalizeTimestamp(raw: String): String? {
-        TIME_FULL.matchEntire(raw)?.let { m ->
-            return formatDateParts(m.groupValues[1], m.groupValues[2], m.groupValues[3], m.groupValues[4])
-        }
-        TIME_MINUTE.matchEntire(raw)?.let { m ->
-            return formatDateParts(m.groupValues[1], m.groupValues[2], m.groupValues[3], "${m.groupValues[4]}:00")
-        }
-        TIME_CN_FULL.matchEntire(raw)?.let { m ->
-            return formatDateParts(m.groupValues[1], m.groupValues[2], m.groupValues[3], m.groupValues[4])
-        }
-        TIME_CN_MINUTE.matchEntire(raw)?.let { m ->
-            return formatDateParts(m.groupValues[1], m.groupValues[2], m.groupValues[3], "${m.groupValues[4]}:00")
-        }
-        return null
-    }
-
-    private fun formatDateParts(year: String, month: String, day: String, time: String): String? {
+        val match = TIME_NUMERIC.matchEntire(raw) ?: TIME_CHINESE.matchEntire(raw) ?: return null
+        val (year, month, day, clock) = match.destructured
+        val time = if (clock.length == 5) "$clock:00" else clock
         val m = month.toIntOrNull() ?: return null
         val d = day.toIntOrNull() ?: return null
         if (m !in 1..12 || d !in 1..31) return null

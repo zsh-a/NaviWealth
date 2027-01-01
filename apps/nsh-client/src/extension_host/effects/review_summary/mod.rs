@@ -13,11 +13,11 @@ use crate::{
 };
 use navi_extensions::{
     Manifest, Page, PageRequest, Query, ReviewCashBucket, ReviewCashFlow, ReviewCategory,
-    ReviewContributions, ReviewCurrency, ReviewDay, ReviewEventQuery, ReviewFinance,
-    ReviewFinanceDetail, ReviewFinanceDetailKind, ReviewFinanceDetailStatus, ReviewFinanceRow,
-    ReviewFinanceTarget, ReviewFlow, ReviewHealth, ReviewHealthStats, ReviewNetWorth, ReviewNote,
-    ReviewNotes, ReviewNutrition, ReviewPeriod, ReviewRecovery, ReviewSection,
-    ReviewSelectedSpending, ReviewSelection, ReviewSpan, ReviewSummary,
+    ReviewCurrency, ReviewDay, ReviewEventQuery, ReviewFinance, ReviewFinanceDetail,
+    ReviewFinanceDetailKind, ReviewFinanceDetailStatus, ReviewFinanceRow, ReviewFinanceTarget,
+    ReviewFlow, ReviewHealth, ReviewHealthStats, ReviewNetWorth, ReviewNote, ReviewNotes,
+    ReviewNutrition, ReviewPeriod, ReviewRecovery, ReviewSection, ReviewSelectedSpending,
+    ReviewSelection, ReviewSpan, ReviewSummary,
 };
 use navi_finance::{
     account::{Account, AccountKind},
@@ -729,14 +729,7 @@ impl FinanceSnapshot {
                 end_minor: a.end.to_string(),
                 change_minor: a.change().to_string(),
                 change_label: change_label(a.end.into(), a.start.into(), lang),
-                contributions: Box::new(ReviewContributions {
-                    income_minor: a.income.to_string(),
-                    spending_minor: a.spending.to_string(),
-                    investment_minor: a.investment.to_string(),
-                    openings_minor: a.openings.to_string(),
-                    adjustments_minor: a.adjustments.to_string(),
-                    exchange_minor: a.exchange.to_string(),
-                }),
+                contributions: Box::new(super::contributions(a)),
             },
             Ok(Some(Outcome::Missing(currencies))) => ReviewNetWorth::MissingRates {
                 currencies: currencies.into_iter().map(review_currency).collect(),

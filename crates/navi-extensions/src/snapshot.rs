@@ -9,7 +9,9 @@ use serde::{Deserialize, Serialize};
 use crate::{
     EntryPointKind, HoldingPeriod, Manifest, Page, Scope,
     holding_detail::valid_holding_detail_id,
-    io::{civil, exact_integer, required_nullable},
+    io::{
+        civil, currency, display_text, missing_currencies, parse_exact_integer, required_nullable,
+    },
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -168,25 +170,7 @@ pub(crate) fn check_snapshot_id(id: &str) -> Result<(), String> {
 }
 
 fn amount(value: &str) -> Result<i64, String> {
-    if !exact_integer(value) {
-        return Err("invalid exact snapshot amount".into());
-    }
-    value.parse().map_err(|_| "invalid snapshot amount".into())
-}
-
-fn bounded_text(value: &str, max: usize) -> bool {
-    !value.trim().is_empty() && value.chars().count() <= max && !value.chars().any(char::is_control)
-}
-
-fn currencies(missing: &[String]) -> bool {
-    let mut seen = BTreeSet::new();
-    missing
-        .iter()
-        .all(|currency| matches!(currency.as_str(), "HKD" | "USD") && seen.insert(currency))
-}
-
-fn currency(value: &str) -> bool {
-    matches!(value, "CNY" | "HKD" | "USD")
+    parse_exact_integer(value).ok_or_else(|| "invalid exact snapshot amount".into())
 }
 
 fn in_period(day: &str, from: Date, to: Date) -> Result<Date, String> {
@@ -225,7 +209,7 @@ impl SnapshotSummary {
         if at.to_string() != self.captured_at
             || day < earliest
             || day > latest
-            || !currencies(&self.missing_currencies)
+            || !missing_currencies(&self.missing_currencies)
         {
             return Err("invalid snapshot capture provenance or missing currency".into());
         }
@@ -281,7 +265,7 @@ impl SnapshotHistoryResult {
         for gap in &self.gaps.items {
             let day = in_period(&gap.day, from, to)?;
             if gap.missing_currencies.is_empty()
-                || !currencies(&gap.missing_currencies)
+                || !missing_currencies(&gap.missing_currencies)
                 || last.is_some_and(|last| last <= day)
                 || self.trend.iter().any(|point| point.day == gap.day)
             {
@@ -410,7 +394,7 @@ impl SnapshotDetailResult {
             amount(&balance.native_minor)?;
             if !matches!(balance.kind.as_str(), "cash" | "debt")
                 || !currency(&balance.currency)
-                || !bounded_text(&balance.name, 40)
+                || !display_text(&balance.name, 40)
                 || !accounts.insert((&balance.kind, &balance.currency, &balance.name))
             {
                 return Err("invalid or duplicate recorded account".into());
@@ -428,9 +412,9 @@ impl SnapshotDetailResult {
                 || (quantity == 0 && (cost != 0 || value != 0))
                 || !valid_holding_detail_id(&row.id)
                 || !identities.insert(&row.id)
-                || !bounded_text(&row.name, 40)
+                || !display_text(&row.name, 40)
                 || !currency(&row.currency)
-                || !bounded_text(&row.source, 160)
+                || !display_text(&row.source, 160)
             {
                 return Err("invalid recorded holding".into());
             }
@@ -460,7 +444,7 @@ impl SnapshotDetailResult {
                 || (rate.currency == "CNY" && scaled != 1_000_000)
                 || !currency(&rate.currency)
                 || civil(&rate.day).is_none_or(|date| date > day)
-                || !bounded_text(&rate.source, 160)
+                || !display_text(&rate.source, 160)
                 || self.summary.missing_currencies.contains(&rate.currency)
                 || !rates.insert(&rate.currency)
             {

@@ -10,7 +10,6 @@ use jiff::{Timestamp, civil::Date};
 use navi_storage::sqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
-use std::collections::BTreeMap;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -20,13 +19,6 @@ pub enum Error {
     Sql(#[from] navi_storage::sqlite::Error),
     #[error(transparent)]
     Json(#[from] serde_json::Error),
-}
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Rate {
-    pub currency: Currency,
-    pub day: Date,
-    pub rate: i64,
-    pub source: String,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Balance {
@@ -53,7 +45,7 @@ pub struct Body<Entries = Vec<Transaction>> {
     pub missing: Vec<Currency>,
     pub balances: Vec<Balance>,
     pub holdings: Vec<Holding>,
-    pub rates: Vec<Rate>,
+    pub rates: Vec<FxRate>,
     /// Full immutable calculation inputs, including the journal, permit restore validation.
     pub entries: Entries,
     pub securities: Vec<Security>,
@@ -85,35 +77,34 @@ fn verify_checksums(json: &str) -> Result<(), Error> {
     Ok(())
 }
 
-type Derived = (i64, i64, i64, Vec<Currency>, Vec<Balance>, Vec<Holding>);
+struct Derived {
+    totals: holdings::NativeTotals,
+    overview: holdings::ValuedOverview,
+    balances: Vec<Balance>,
+    holdings: Vec<Holding>,
+}
+
 fn derive(body: &Body) -> Result<Derived, Error> {
     let book = Book {
         securities: body.securities.clone(),
         trades: body.trades.clone(),
         quotes: body.quotes.clone(),
     };
-    let rates: Vec<_> = body
-        .rates
+    let native = journal::balances(body.entries.iter());
+    let balances = native
         .iter()
-        .map(|r| FxRate {
-            currency: r.currency,
-            day: r.day,
-            rate: r.rate,
-            source: r.source.clone(),
+        .map(|(account, &native)| Balance {
+            account: account.clone(),
+            native,
         })
         .collect();
-    let valued = book
-        .overview_with_rates(&body.entries, body.day, &rates)
-        .map_err(|_| Error::Invalid)?;
-    let balances = journal::balances(body.entries.iter())
-        .into_iter()
-        .map(|(account, native)| Balance { account, native })
-        .collect();
+    let mut marks = Vec::with_capacity(book.securities.len());
     let mut positions = Vec::new();
     for security in &book.securities {
         let p = book
             .position(security, body.day)
             .map_err(|_| Error::Invalid)?;
+        marks.push((security, (p.value, p.cost)));
         positions.push(Holding {
             security: security.id.clone(),
             quantity: p.quantity,
@@ -134,14 +125,16 @@ fn derive(body: &Body) -> Result<Derived, Error> {
             },
         });
     }
-    Ok((
-        valued.snapshot.assets,
-        valued.snapshot.debt,
-        valued.snapshot.net,
-        valued.missing,
+    let totals = holdings::native_totals(native, marks).map_err(|_| Error::Invalid)?;
+    let overview = totals
+        .convert(body.day, currency::Reporting::cny(&body.rates))
+        .map_err(|_| Error::Invalid)?;
+    Ok(Derived {
+        totals,
+        overview,
         balances,
-        positions,
-    ))
+        holdings: positions,
+    })
 }
 fn validate_body(b: &Body) -> Result<(), Error> {
     let utc = b.captured_at.to_zoned_datetime(jiff::tz::TimeZone::UTC);
@@ -171,16 +164,12 @@ fn validate_body(b: &Body) -> Result<(), Error> {
     {
         return Err(Error::Invalid);
     }
-    let (a, d, n, m, balances, holdings) = derive(b)?;
-    if (a, d, n, m, balances, holdings)
-        != (
-            b.assets,
-            b.debt,
-            b.net,
-            b.missing.clone(),
-            b.balances.clone(),
-            b.holdings.clone(),
-        )
+    let derived = derive(b)?;
+    let snapshot = derived.overview.snapshot;
+    if (snapshot.assets, snapshot.debt, snapshot.net) != (b.assets, b.debt, b.net)
+        || derived.overview.missing != b.missing
+        || derived.balances != b.balances
+        || derived.holdings != b.holdings
     {
         return Err(Error::Invalid);
     }
@@ -223,9 +212,9 @@ fn record_in(tx: &Connection, day: Date, captured_at: Timestamp) -> Result<Snaps
         .filter(|t| t.at.date() <= day)
         .collect::<Vec<_>>();
     let manual = holdings::store::load(tx).map_err(|_| Error::Invalid)?;
-    let market = crate::market::load(tx).map_err(|_| Error::Invalid)?;
-    let mut book = crate::market::valued_book_with_quotes(tx, manual.clone(), &market)
-        .map_err(|_| Error::Invalid)?;
+    let manual_quotes = manual.quotes.clone();
+    let market = crate::market::observations(tx).map_err(|_| Error::Invalid)?;
+    let mut book = market.valued_book(tx, manual).map_err(|_| Error::Invalid)?;
     book.trades.retain(|t| t.at.date() <= day);
     book.quotes.retain(|q| q.day <= day);
     let all_rates = currency::rates(tx).map_err(|_| Error::Invalid)?;
@@ -241,82 +230,39 @@ fn record_in(tx: &Connection, day: Date, captured_at: Timestamp) -> Result<Snaps
         rates: Currency::ALL
             .into_iter()
             .filter_map(|currency| currency::rate_in(&all_rates, currency, day))
-            .map(|r| Rate {
-                currency: r.currency,
-                day: r.day,
-                rate: r.rate,
-                source: r.source,
-            })
             .collect(),
         integrity: String::new(),
         ledger_fingerprint: checksum(&entries)?,
         entries,
-        securities: book.securities.clone(),
-        trades: book.trades.clone(),
-        quotes: book.quotes.clone(),
+        securities: book.securities,
+        trades: book.trades,
+        quotes: book.quotes,
     };
-    let (a, d, n, m, b, h) = derive(&body)?;
-    body.assets = a;
-    body.debt = d;
-    body.net = n;
-    body.missing = m;
-    body.balances = b;
-    body.holdings = h;
-    // Keep the exact conversion inputs that contributed to this observation.
-    let mut native = journal::balances(body.entries.iter());
-    for h in &body.holdings {
-        let security = body
-            .securities
-            .iter()
-            .find(|s| s.id == h.security)
-            .ok_or(Error::Invalid)?;
-        let value = native.entry(security.account.clone()).or_default();
-        *value = value
-            .checked_add(h.value.checked_sub(h.cost).ok_or(Error::Invalid)?)
-            .ok_or(Error::Invalid)?;
-    }
-    let mut totals = BTreeMap::<Currency, (i128, i128)>::new();
-    for (account, value) in native {
-        let total = totals.entry(account.currency()).or_default();
-        match account.kind() {
-            crate::account::AccountKind::Assets => total.0 += i128::from(value),
-            crate::account::AccountKind::Liabilities => total.1 -= i128::from(value),
-            _ => {}
-        }
-    }
-    body.rates.retain(|r| {
-        totals
-            .get(&r.currency)
-            .is_some_and(|(a, d)| *a != 0 || *d != 0)
-    });
+    let derived = derive(&body)?;
+    body.assets = derived.overview.snapshot.assets;
+    body.debt = derived.overview.snapshot.debt;
+    body.net = derived.overview.snapshot.net;
+    body.missing = derived.overview.missing;
+    body.balances = derived.balances;
+    body.holdings = derived.holdings;
+    body.rates.retain(|rate| derived.totals.uses(rate.currency));
     for h in &mut body.holdings {
         if h.source == "share-adjusted" {
             continue;
         }
         if let (Some(price), Some(d)) = (h.price, h.price_day) {
-            let historical = crate::history::effective_bar(
-                tx,
-                &Quote {
-                    security: h.security.clone(),
-                    day: d,
-                    price,
-                },
-            )
-            .map_err(|_| Error::Invalid)?;
-            h.source = if let Some(bar) = historical {
-                bar.provider
-            } else if manual
-                .quotes
-                .iter()
-                .any(|q| q.security == h.security && q.day == d && q.price == price)
-            {
-                "manual".into()
-            } else {
-                market
-                    .iter()
-                    .find(|q| q.security == h.security && q.day() == d && q.price == price)
-                    .map(|q| q.provider.clone())
-                    .unwrap_or_else(|| "dated".into())
+            let quote = Quote {
+                security: h.security.clone(),
+                day: d,
+                price,
+            };
+            let source = crate::market::price_source(tx, &quote, &market.bindings, &market.quotes)
+                .map_err(|_| Error::Invalid)?;
+            h.source = match source {
+                Some(crate::market::PriceSource::Close(provider)) => provider,
+                _ if manual_quotes.contains(&quote) => "manual".into(),
+                Some(source) => source.provider(),
+                None => "dated".into(),
             };
         }
     }
@@ -558,15 +504,4 @@ pub fn validate(c: &Connection) -> Result<(), Error> {
         decode_snapshot(row)?;
     }
     Ok(())
-}
-/// Latest observation per recorded day. Partial observations must not be charted as complete net worth.
-pub fn daily_latest(snapshots: &[Snapshot]) -> Vec<Snapshot> {
-    let mut days = BTreeMap::new();
-    for s in snapshots {
-        let entry = days.entry(s.body.day).or_insert_with(|| s.clone());
-        if s.id > entry.id {
-            *entry = s.clone();
-        }
-    }
-    days.into_values().collect()
 }

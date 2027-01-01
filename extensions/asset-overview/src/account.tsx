@@ -16,13 +16,14 @@ import { narrowReadout, ReadoutSlot } from "naviwealth-sdk/charts/readout";
 import { type Inspection, InteractiveTrend } from "naviwealth-sdk/charts/trend";
 import { shiftDay } from "naviwealth-sdk/dates";
 import { displayAmount, formatNativeAmount } from "naviwealth-sdk/money";
+import { section } from "naviwealth-sdk/runtime";
 import type { NaviExtension } from "naviwealth-sdk/types";
 import { ContinuousList, DesignText, Hairline, seriesSelection } from "naviwealth-sdk/ui";
 import type { JSX, Signal } from "nsh";
 import { computed, signal, View } from "nsh";
 import type { AssetPages } from "./continuous";
 import { TransactionsHeading } from "./detail";
-import { Comparison, type PeriodComparison } from "./history";
+import { Comparison, chartValue, type PeriodComparison } from "./history";
 import { tr } from "./i18n";
 
 type Detail = NaviExtension.AccountDetailResult;
@@ -221,28 +222,21 @@ function AccountRecords(props: {
   };
 }
 
-const CHART_MAX_MINOR = 100_000_000_000_000n;
-export function chartAmount(minor: string): number | null {
-  const value = BigInt(minor);
-  return value >= -CHART_MAX_MINOR && value <= CHART_MAX_MINOR ? Number(value) / 100 : null;
-}
 function Trend(props: { data: Detail; inspection: Signal<Inspection | null> }): JSX.Element {
   // The host guarantees that only days before the account's first
   // observation can be absent. Start the axis on that first dated value.
-  const points = computed(
-    () =>
-      props.data.trend.flatMap(({ day, minor }) =>
-        minor === null
-          ? []
-          : [
-              {
-                day,
-                value: chartAmount(minor),
-                amount: formatNativeAmount(minor, props.data.account.currency),
-              },
-            ],
-      ),
-    { equals: (old, next) => JSON.stringify(old) === JSON.stringify(next) },
+  const points = section(() =>
+    props.data.trend.flatMap(({ day, minor }) =>
+      minor === null
+        ? []
+        : [
+            {
+              day,
+              value: chartValue(minor),
+              amount: formatNativeAmount(minor, props.data.account.currency),
+            },
+          ],
+    ),
   );
   const safe = computed(() => points().every((point) => point.value !== null));
   return (

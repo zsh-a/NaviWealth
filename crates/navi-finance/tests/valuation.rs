@@ -121,8 +121,11 @@ fn revisions_are_immutable_after_trade_quote_and_fx_changes() {
     )
     .unwrap();
     let saved = valuation::load(&c).unwrap();
-    assert_eq!(saved, vec![first, second.clone()]);
-    assert_eq!(valuation::daily_latest(&saved), vec![second]);
+    assert_eq!(saved, vec![first, second]);
+    assert_eq!(
+        valuation::recorded_trend(&c).unwrap(),
+        [(day, Some(210000))]
+    );
 }
 #[test]
 fn failed_insert_rolls_back_and_corrupt_totals_or_inputs_are_rejected() {
@@ -301,4 +304,42 @@ fn latest_day_gaps_follow_insertion_revision_and_period_not_archive_time() {
     );
     assert_eq!(valuation::detail(&c, first.id).unwrap(), first);
     assert_eq!(valuation::detail(&c, second.id).unwrap(), second);
+}
+
+#[test]
+fn snapshot_keeps_rates_for_equal_assets_and_debt_but_not_unused_currencies() {
+    use navi_finance::{
+        account::Account,
+        journal::{self, Entry, Source},
+    };
+    let c = fixture();
+    let day = date(2026, 11, 15);
+    let entry = Entry {
+        id: "draw".into(),
+        at: day.at(9, 0, 0, 0),
+        payee: "Transfer".into(),
+        note: String::new(),
+        source: Source::Manual,
+    };
+    let debt = Account::parse("负债/USD:Credit").unwrap();
+    let cash = Account::parse("资产/USD:Wallet").unwrap();
+    repository::save(&c, &journal::transfer(entry, &debt, &cash, 100).unwrap()).unwrap();
+    for currency in [Currency::HKD, Currency::USD] {
+        currency::save_rate(
+            &c,
+            &FxRate {
+                currency,
+                day,
+                rate: 7_000_000,
+                source: "manual".into(),
+            },
+        )
+        .unwrap();
+    }
+    let saved = valuation::record_current(&c, day, instant()).unwrap();
+    let body = &saved.body;
+    assert_eq!((body.assets, body.debt, body.net), (700, 700, 0));
+    assert_eq!(body.rates.len(), 1);
+    assert_eq!(body.rates[0].currency, Currency::USD);
+    assert_eq!(valuation::load(&c).unwrap(), [saved]);
 }

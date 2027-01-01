@@ -141,7 +141,7 @@ class Plan:
         elif path.startswith("third_party/ppocr-v6-tiny/"):
             self.domain.add("navi-ocr")
             self.app()
-        elif path.startswith("third_party/potion-zh-en/"):
+        elif path.startswith(("third_party/potion-zh-en/", "third_party/model2vec-rs/")):
             self.app()
         elif path.startswith(("third_party/nsh-engine/", "third_party/market-data-rs/")):
             self.app("typescript", "fixture")

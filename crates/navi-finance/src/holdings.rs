@@ -766,14 +766,12 @@ impl Book {
                         .map(|holding| Ok((holding.security, holding.on(day)?)))
                         .collect::<Result<Vec<_>, _>>()
                         .and_then(|marks| {
-                            value_balances(
-                                balances.balances(),
+                            native_totals(balances.balances(), marks)?.convert(
                                 day,
                                 Reporting {
                                     unit: report.unit,
                                     rates: &fx,
                                 },
-                                marks,
                             )
                         })
                         .inspect(|value| previous = Some(value.clone())),
@@ -809,17 +807,16 @@ impl Book {
                 Ok((security, (p.value, p.cost)))
             })
             .collect::<Result<Vec<_>, Error>>()?;
-        value_balances(balances, day, report, marks)
+        native_totals(balances, marks)?.convert(day, report)
     }
 }
 
-/// Replace each security's cost with its value, then convert every currency.
-fn value_balances(
+pub(crate) struct NativeTotals(BTreeMap<Currency, (i128, i128)>);
+
+pub(crate) fn native_totals(
     mut balances: BTreeMap<Account, Minor>,
-    day: Date,
-    report: Reporting<'_>,
     marks: Vec<(&Security, (Option<Minor>, Minor))>,
-) -> Result<ValuedOverview, Error> {
+) -> Result<NativeTotals, Error> {
     for (security, (value, cost)) in marks {
         if let Some(value) = value {
             let balance = balances.entry(security.account.clone()).or_default();
@@ -837,34 +834,46 @@ fn value_balances(
             _ => {}
         }
     }
-    let (mut assets, mut debt) = (0_i128, 0_i128);
-    let mut missing = Vec::new();
-    for (currency, (a, d)) in totals {
-        if a == 0 && d == 0 {
-            continue;
-        }
-        let rate = match report.rate(currency, day) {
-            Ok(rate) => rate,
-            Err(code) => {
-                if !missing.contains(&code) {
-                    missing.push(code);
-                }
-                continue;
-            }
-        };
-        let convert = |v| {
-            rate.convert(i64::try_from(v).map_err(|_| Error::Overflow)?)
-                .map_err(|_| Error::Overflow)
-        };
-        assets += i128::from(convert(a)?);
-        debt += i128::from(convert(d)?);
+    totals.retain(|_, amounts| *amounts != (0, 0));
+    Ok(NativeTotals(totals))
+}
+
+impl NativeTotals {
+    pub(crate) fn uses(&self, currency: Currency) -> bool {
+        self.0.contains_key(&currency)
     }
-    Ok(ValuedOverview {
-        snapshot: assets::Snapshot {
-            assets: i64::try_from(assets).map_err(|_| Error::Overflow)?,
-            debt: i64::try_from(debt).map_err(|_| Error::Overflow)?,
-            net: i64::try_from(assets - debt).map_err(|_| Error::Overflow)?,
-        },
-        missing,
-    })
+
+    pub(crate) fn convert(
+        &self,
+        day: Date,
+        report: Reporting<'_>,
+    ) -> Result<ValuedOverview, Error> {
+        let (mut assets, mut debt) = (0_i128, 0_i128);
+        let mut missing = Vec::new();
+        for (&currency, &(a, d)) in &self.0 {
+            let rate = match report.rate(currency, day) {
+                Ok(rate) => rate,
+                Err(code) => {
+                    if !missing.contains(&code) {
+                        missing.push(code);
+                    }
+                    continue;
+                }
+            };
+            let convert = |v| {
+                rate.convert(i64::try_from(v).map_err(|_| Error::Overflow)?)
+                    .map_err(|_| Error::Overflow)
+            };
+            assets += i128::from(convert(a)?);
+            debt += i128::from(convert(d)?);
+        }
+        Ok(ValuedOverview {
+            snapshot: assets::Snapshot {
+                assets: i64::try_from(assets).map_err(|_| Error::Overflow)?,
+                debt: i64::try_from(debt).map_err(|_| Error::Overflow)?,
+                net: i64::try_from(assets - debt).map_err(|_| Error::Overflow)?,
+            },
+            missing,
+        })
+    }
 }

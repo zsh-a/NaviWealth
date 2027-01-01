@@ -1,16 +1,16 @@
 //! Read-only projections of captured valuation inputs. Later ledger, price
 //! and FX changes are deliberately absent from this capability.
-use super::portfolio::{page, period_window, sample_indices};
+use super::portfolio::{archive_page, page, period_window, sample_indices};
 #[cfg(test)]
 use crate::features::finance::valuation as observations;
 use crate::infrastructure::clock;
 use jiff::civil::Date;
 use navi_extensions::{
-    AssetRange, HoldingPeriod, Page, PageRequest, SnapshotBalance, SnapshotDelta,
-    SnapshotDetailResult, SnapshotDiffResult, SnapshotField, SnapshotGap, SnapshotHistoryResult,
-    SnapshotHolding, SnapshotPoint, SnapshotRate, SnapshotSummary,
+    AssetRange, HoldingPeriod, PageRequest, SnapshotBalance, SnapshotDelta, SnapshotDetailResult,
+    SnapshotDiffResult, SnapshotField, SnapshotGap, SnapshotHistoryResult, SnapshotHolding,
+    SnapshotPoint, SnapshotRate, SnapshotSummary,
 };
-use navi_finance::{account::AccountKind, currency::Currency, history::ArchivePage, valuation};
+use navi_finance::{account::AccountKind, currency::Currency, valuation};
 use std::collections::BTreeMap;
 
 fn currencies(missing: &[Currency]) -> Vec<String> {
@@ -31,19 +31,6 @@ fn point((day, net): (Date, i64)) -> SnapshotPoint {
     SnapshotPoint {
         day: day.to_string(),
         net_minor: net.to_string(),
-    }
-}
-
-fn archive_page<T, U>(
-    request: &PageRequest,
-    data: ArchivePage<T>,
-    project: impl FnMut(T) -> U,
-) -> Page<U> {
-    Page {
-        offset: request.offset,
-        limit: request.limit,
-        total: data.total,
-        items: data.items.into_iter().map(project).collect(),
     }
 }
 

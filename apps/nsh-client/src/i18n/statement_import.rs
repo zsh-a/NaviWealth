@@ -1,9 +1,7 @@
 //! Import copy kept alongside the flow rather than expanding the global dictionary.
+pub use crate::i18n::catalog::copy;
 use crate::i18n::s;
 use navi_health::recognition::Lang;
-pub fn copy(en: &'static str, zh: &'static str) -> &'static str {
-    if s().lang == Lang::Zh { zh } else { en }
-}
 pub fn title() -> &'static str {
     copy("Import statement", "导入账单")
 }

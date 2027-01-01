@@ -43,6 +43,37 @@ pub(crate) fn selected_review_scope(selection: ReviewSelection) -> Scope {
     }
 }
 
+fn contributions(
+    a: navi_finance::attribution::Attribution,
+) -> navi_extensions::ReviewContributions {
+    navi_extensions::ReviewContributions {
+        income_minor: a.income.to_string(),
+        spending_minor: a.spending.to_string(),
+        investment_minor: a.investment.to_string(),
+        openings_minor: a.openings.to_string(),
+        adjustments_minor: a.adjustments.to_string(),
+        exchange_minor: a.exchange.to_string(),
+    }
+}
+
+fn wire(value: impl serde::Serialize) -> Result<Value, String> {
+    serde_json::to_value(value).map_err(|error| error.to_string())
+}
+
+async fn project(
+    cancellation: Cancellation,
+    compute: impl FnOnce() -> Result<Value, String> + Send + 'static,
+) -> Result<Value, String> {
+    nsh_core::prelude::blocking(move || {
+        cancellation.check()?;
+        let value = compute()?;
+        cancellation.check()?;
+        Ok(value)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
 fn spending_in(entries: &[Transaction], from: &str, to: &str, lang: Lang) -> Result<Value, String> {
     let first = from.parse::<Date>().map_err(|_| "invalid spending start")?;
     let last = to.parse::<Date>().map_err(|_| "invalid spending end")?;
@@ -63,7 +94,7 @@ fn spending_in(entries: &[Transaction], from: &str, to: &str, lang: Lang) -> Res
             }
         })
         .collect::<Vec<_>>();
-    serde_json::to_value(SpendingResult {
+    wire(SpendingResult {
         currency: "CNY".into(),
         from: from.into(),
         to: to.into(),
@@ -71,7 +102,6 @@ fn spending_in(entries: &[Transaction], from: &str, to: &str, lang: Lang) -> Res
         category_count,
         categories,
     })
-    .map_err(|error| error.to_string())
 }
 
 fn project_health(
@@ -85,12 +115,11 @@ fn project_health(
     let series = projection
         .series(spec, Some((Day(first), Day(last))))
         .ok_or("health series not available")?;
-    serde_json::to_value(HealthResult {
+    wire(HealthResult {
         from: from.into(),
         to: to.into(),
         series,
     })
-    .map_err(|error| error.to_string())
 }
 
 mod commands;
@@ -147,48 +176,30 @@ pub(super) async fn query(
             descending,
         } => {
             let database = private.ok_or("private database is not declared")?;
-            serde_json::to_value(database.query(
-                table,
-                index.as_deref(),
-                equals,
-                page,
-                *descending,
-            )?)
-            .map_err(|error| error.to_string())
+            wire(database.query(table, index.as_deref(), equals, page, *descending)?)
         }
         Query::ValuationRates {
             currency,
             period,
             rates,
             affected,
-        } => serde_json::to_value(valuation::rates(currency, *period, rates, affected)?)
-            .map_err(|error| error.to_string()),
+        } => wire(valuation::rates(currency, *period, rates, affected)?),
         Query::ValuationSeries {
             security,
             period,
             cursor,
             mode,
-        } => {
-            serde_json::to_value(prices::series(security, *period, cursor.as_deref(), *mode).await?)
-                .map_err(|e| e.to_string())
-        }
+        } => wire(prices::series(security, *period, cursor.as_deref(), *mode).await?),
         Query::ValuationCloseVersions {
             security,
             group,
             page,
-        } => serde_json::to_value(valuation::versions(security, group, page)?)
-            .map_err(|error| error.to_string()),
+        } => wire(valuation::versions(security, group, page)?),
         Query::ValuationChanges { security, page } => {
-            serde_json::to_value(valuation::changes(security.as_deref(), page)?)
-                .map_err(|error| error.to_string())
+            wire(valuation::changes(security.as_deref(), page)?)
         }
-        Query::HistoricalRates { page } => {
-            serde_json::to_value(valuation::historical(&inputs.scope, page)?)
-                .map_err(|error| error.to_string())
-        }
-        Query::CashRisk { days } => {
-            serde_json::to_value(cash_flow::risk(*days).await?).map_err(|e| e.to_string())
-        }
+        Query::HistoricalRates { page } => wire(valuation::historical(&inputs.scope, page)?),
+        Query::CashRisk { days } => wire(cash_flow::risk(*days).await?),
         Query::CashFlow {
             id,
             days,
@@ -196,7 +207,7 @@ pub(super) async fn query(
             accounts,
             events,
             unassigned,
-        } => serde_json::to_value(
+        } => wire(
             cash_flow::query(
                 id,
                 *days,
@@ -206,36 +217,24 @@ pub(super) async fn query(
                 unassigned,
             )
             .await?,
-        )
-        .map_err(|e| e.to_string()),
+        ),
         Query::AssetDirectory {
             currency,
             filter,
             page,
-        } => serde_json::to_value(
-            portfolio::directory(review_summary::currency(*currency), filter, page).await?,
-        )
-        .map_err(|error| error.to_string()),
-        Query::AssetArchive { kind, page } => {
-            serde_json::to_value(asset_archive::query(*kind, page)?)
-                .map_err(|error| error.to_string())
-        }
-        Query::IntegrationStatus {} => serde_json::to_value(
+        } => wire(portfolio::directory(review_summary::currency(*currency), filter, page).await?),
+        Query::AssetArchive { kind, page } => wire(asset_archive::query(*kind, page)?),
+        Query::IntegrationStatus {} => wire(
             crate::extension_host::capabilities::integrations::status(&manifest.id),
-        )
-        .map_err(|e| e.to_string()),
+        ),
         Query::Spending { from, to } => {
             let entries = finance::transactions_snapshot();
             let lang = crate::i18n::s().lang;
             let (from, to) = (from.clone(), to.clone());
-            nsh_core::prelude::blocking(move || {
-                cancellation.check()?;
-                let value = spending_in(&entries, &from, &to, lang)?;
-                cancellation.check()?;
-                Ok(value)
+            project(cancellation, move || {
+                spending_in(&entries, &from, &to, lang)
             })
             .await
-            .map_err(|error| error.to_string())?
         }
         Query::Health { from, to } => {
             let spec = manifest
@@ -248,68 +247,46 @@ pub(super) async fn query(
                 crate::features::health::wearable::integration_source(manifest),
             );
             let (from, to) = (from.clone(), to.clone());
-            nsh_core::prelude::blocking(move || {
-                cancellation.check()?;
-                let value = project_health(&from, &to, &spec, &projection)?;
-                cancellation.check()?;
-                Ok(value)
+            project(cancellation, move || {
+                project_health(&from, &to, &spec, &projection)
             })
             .await
-            .map_err(|error| error.to_string())?
         }
         Query::TodaySummary {} => {
             let mut snapshot = today::TodaySnapshot::current();
             snapshot.prepare_native().await?;
             cancellation.check()?;
-            nsh_core::prelude::blocking(move || {
-                cancellation.check()?;
-                let value =
-                    serde_json::to_value(snapshot.project()).map_err(|error| error.to_string())?;
-                cancellation.check()?;
-                Ok(value)
-            })
-            .await
-            .map_err(|error| error.to_string())?
+            project(cancellation, move || wire(snapshot.project())).await
         }
         Query::SnapshotDiff {
             before,
             after,
             page,
-        } => serde_json::to_value(snapshots::diff(before, after, *page).await?)
-            .map_err(|e| e.to_string()),
+        } => wire(snapshots::diff(before, after, *page).await?),
         Query::SnapshotHistory {
             period,
             page,
             gaps,
             range,
-        } => serde_json::to_value(
-            snapshots::native_history(*period, *page, *gaps, range.clone()).await?,
-        )
-        .map_err(|error| error.to_string()),
+        } => wire(snapshots::native_history(*period, *page, *gaps, range.clone()).await?),
         Query::SnapshotDetail {
             id,
             balances,
             holdings,
-        } => {
-            serde_json::to_value(snapshots::native_detail(id.clone(), *balances, *holdings).await?)
-                .map_err(|error| error.to_string())
-        }
+        } => wire(snapshots::native_detail(id.clone(), *balances, *holdings).await?),
         Query::AccountDetail {
             id,
             period,
             transactions,
             checks,
-        } => serde_json::to_value(
-            account_detail::native_query(id, *period, transactions, checks).await?,
-        )
-        .map_err(|error| error.to_string()),
+        } => wire(account_detail::native_query(id, *period, transactions, checks).await?),
         Query::HoldingDetail {
             currency,
             id,
             period,
             trades,
             prices,
-        } => serde_json::to_value(
+        } => wire(
             holding_detail::native_query(
                 id,
                 *period,
@@ -318,20 +295,18 @@ pub(super) async fn query(
                 review_summary::currency(*currency),
             )
             .await?,
-        )
-        .map_err(|error| error.to_string()),
-        Query::PortfolioHistory { currency, from, to } => serde_json::to_value(
+        ),
+        Query::PortfolioHistory { currency, from, to } => wire(
             portfolio::native_history(from, to, review_summary::currency(*currency), cancellation)
                 .await?,
-        )
-        .map_err(|error| error.to_string()),
+        ),
         Query::Portfolio {
             currency,
             order,
             accounts,
             holdings,
             debts,
-        } => serde_json::to_value(
+        } => wire(
             portfolio::native_current(
                 accounts,
                 holdings,
@@ -340,8 +315,7 @@ pub(super) async fn query(
                 review_summary::currency(*currency),
             )
             .await?,
-        )
-        .map_err(|error| error.to_string()),
+        ),
         Query::ReviewSummary { .. }
         | Query::ReviewFinanceDetail { .. }
         | Query::ReviewBodyDetail { .. }
@@ -349,40 +323,26 @@ pub(super) async fn query(
         | Query::ReviewReading { .. } => {
             let snapshot = review_summary::snapshot_for(manifest, request).await?;
             let request = request.clone();
-            nsh_core::prelude::blocking(move || {
-                cancellation.check()?;
-                let result = match request {
-                    Query::ReviewSummary { selection } => {
-                        serde_json::to_value(snapshot.summary(selection))
-                    }
-                    Query::ReviewFinanceDetail {
-                        selection,
-                        kind,
-                        category,
-                        page,
-                    } => serde_json::to_value(snapshot.finance_detail(
-                        selection,
-                        kind,
-                        category.as_deref(),
-                        &page,
-                    )?),
-                    Query::ReviewBodyDetail { selection, days } => {
-                        serde_json::to_value(snapshot.body_detail(selection, days)?)
-                    }
-                    Query::ReviewEventDetail { selection, detail } => {
-                        serde_json::to_value(snapshot.event_detail(selection, &detail)?)
-                    }
-                    Query::ReviewReading { selection, page } => {
-                        serde_json::to_value(snapshot.reading_detail(selection, &page)?)
-                    }
-                    _ => unreachable!("guarded review query"),
+            project(cancellation, move || match request {
+                Query::ReviewSummary { selection } => wire(snapshot.summary(selection)),
+                Query::ReviewFinanceDetail {
+                    selection,
+                    kind,
+                    category,
+                    page,
+                } => wire(snapshot.finance_detail(selection, kind, category.as_deref(), &page)?),
+                Query::ReviewBodyDetail { selection, days } => {
+                    wire(snapshot.body_detail(selection, days)?)
                 }
-                .map_err(|error| error.to_string())?;
-                cancellation.check()?;
-                Ok(result)
+                Query::ReviewEventDetail { selection, detail } => {
+                    wire(snapshot.event_detail(selection, &detail)?)
+                }
+                Query::ReviewReading { selection, page } => {
+                    wire(snapshot.reading_detail(selection, &page)?)
+                }
+                _ => unreachable!("guarded review query"),
             })
             .await
-            .map_err(|error| error.to_string())?
         }
         Query::Records { .. }
         | Query::Record { .. }
@@ -399,7 +359,7 @@ pub(super) async fn query(
             page,
             gaps,
             currency,
-        } => serde_json::to_value(
+        } => wire(
             asset_history::native_history(
                 &inputs.scope,
                 asset_history::Selection::new(*currency, *period, range.as_ref()),
@@ -408,8 +368,7 @@ pub(super) async fn query(
                 cancellation,
             )
             .await?,
-        )
-        .map_err(|error| error.to_string()),
+        ),
         Query::AssetHistoryBreakdown {
             range,
             source,
@@ -417,7 +376,7 @@ pub(super) async fn query(
             end,
             page,
             currency,
-        } => serde_json::to_value(
+        } => wire(
             asset_history::native_breakdown(
                 &inputs.scope,
                 asset_history::Selection::new(*currency, *period, range.as_ref()),
@@ -427,7 +386,6 @@ pub(super) async fn query(
                 cancellation,
             )
             .await?,
-        )
-        .map_err(|error| error.to_string()),
+        ),
     }
 }

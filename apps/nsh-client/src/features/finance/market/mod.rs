@@ -85,24 +85,7 @@ pub struct PriceSources {
     days: clock::MarketDays,
 }
 
-pub enum PriceSource {
-    Manual,
-    Close(String),
-    Sampled {
-        observed_at: jiff::Timestamp,
-        previous_close: bool,
-    },
-}
-
-impl PriceSource {
-    pub(crate) fn provider(&self) -> String {
-        match self {
-            Self::Manual => "manual".into(),
-            Self::Close(provider) => provider.clone(),
-            Self::Sampled { .. } => "tencent".into(),
-        }
-    }
-}
+pub use navi_finance::market::PriceSource;
 
 impl PriceSources {
     pub fn current() -> Self {
@@ -123,34 +106,9 @@ impl PriceSources {
     }
 
     pub fn source(&self, q: &holdings::Quote) -> Option<PriceSource> {
-        db::with(|c| {
-            if navi_finance::history::has_manual_price(c, q).ok()? {
-                return Some(PriceSource::Manual);
-            }
-            let binding = self.binding(&q.security)?;
-            if let Some(bar) = navi_finance::history::bars(c, binding, q.day, q.day)
-                .ok()?
-                .into_iter()
-                .find(|b| b.close == q.price)
-            {
-                return Some(PriceSource::Close(bar.provider));
-            }
-            let symbol = market::canonical_binding(binding)?;
-            self.quotes
-                .iter()
-                .find(|mark| {
-                    mark.security == q.security
-                        && mark.symbol == symbol
-                        && mark.currency == binding.currency
-                        && mark.price == q.price
-                        && mark.day() == q.day
-                })
-                .map(|mark| PriceSource::Sampled {
-                    observed_at: mark.observed_at,
-                    previous_close: mark.previous_close_only,
-                })
-        })
-        .flatten()
+        db::with(|c| market::price_source(c, q, &self.bindings, &self.quotes))
+            .and_then(Result::ok)
+            .flatten()
     }
 
     /// The saved close of the session before a current provider quote. Manual
@@ -197,7 +155,7 @@ pub(super) fn publish_loaded(quotes: Vec<MarketQuote>) {
 pub(crate) fn reload_prices() -> Result<(), String> {
     let (quotes, book, rates) = db::with(|c| -> Result<_, String> {
         let tx = c.unchecked_transaction().map_err(|e| e.to_string())?;
-        let quotes = market::load(&tx).map_err(|e| e.to_string())?;
+        let observations = market::observations(&tx).map_err(|e| e.to_string())?;
         let current = finance::holdings_snapshot();
         let manual =
             holdings::store::manual_quotes(&tx, &current.securities).map_err(|e| e.to_string())?;
@@ -206,11 +164,12 @@ pub(crate) fn reload_prices() -> Result<(), String> {
             trades: current.trades.clone(),
             quotes: manual,
         };
-        let book =
-            market::valued_book_with_quotes(&tx, book, &quotes).map_err(|e| e.to_string())?;
+        let book = observations
+            .valued_book(&tx, book)
+            .map_err(|e| e.to_string())?;
         let rates = navi_finance::currency::rates(&tx).map_err(|e| e.to_string())?;
         tx.commit().map_err(|e| e.to_string())?;
-        Ok((quotes, book, rates))
+        Ok((observations.quotes, book, rates))
     })
     .ok_or("database unavailable")??;
     batch(|| {

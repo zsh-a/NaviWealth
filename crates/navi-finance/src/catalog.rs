@@ -86,6 +86,32 @@ pub fn bindings(c: &Connection) -> Result<Vec<SecurityBinding>, Error> {
     }
     Ok(out)
 }
+
+fn archive_market_quotes(
+    c: &Connection,
+    security: &str,
+    old: Option<&SecurityBinding>,
+) -> Result<(), Error> {
+    for q in crate::market::load(c)
+        .map_err(|_| Error::Invalid)?
+        .into_iter()
+        .filter(|q| q.security == security)
+    {
+        crate::history::record(
+            c,
+            "market_quote_unbound",
+            security,
+            &q.day().to_string(),
+            &serde_json::json!({"binding": old, "quote": q}),
+        )?;
+    }
+    c.execute(
+        "DELETE FROM finance_market_quotes WHERE security=?1",
+        [security],
+    )?;
+    Ok(())
+}
+
 pub fn bind(c: &Connection, b: &SecurityBinding) -> Result<(), Error> {
     b.validate()?;
     let exists: bool = c.query_row(
@@ -111,23 +137,7 @@ pub fn bind(c: &Connection, b: &SecurityBinding) -> Result<(), Error> {
             .into_iter()
             .find(|old| old.security == b.security);
         if old.as_ref() != Some(b) {
-            for q in crate::market::load(c)
-                .map_err(|_| Error::Invalid)?
-                .into_iter()
-                .filter(|q| q.security == b.security)
-            {
-                crate::history::record(
-                    c,
-                    "market_quote_unbound",
-                    &b.security,
-                    &q.day().to_string(),
-                    &serde_json::json!({"binding":old,"quote":q}),
-                )?;
-            }
-            c.execute(
-                "DELETE FROM finance_market_quotes WHERE security=?1",
-                [&b.security],
-            )?;
+            archive_market_quotes(c, &b.security, old.as_ref())?;
         }
         c.execute("INSERT INTO finance_security_bindings(security,market,symbol,currency) VALUES(?1,?2,?3,?4) ON CONFLICT(security) DO UPDATE SET market=excluded.market,symbol=excluded.symbol,currency=excluded.currency",params![b.security,b.market,b.symbol,b.currency])?;
         Ok(())
@@ -151,23 +161,7 @@ pub fn unbind(c: &Connection, security: &str) -> Result<bool, Error> {
         let Some(old) = old else {
             return Ok(false);
         };
-        for q in crate::market::load(c)
-            .map_err(|_| Error::Invalid)?
-            .into_iter()
-            .filter(|q| q.security == security)
-        {
-            crate::history::record(
-                c,
-                "market_quote_unbound",
-                security,
-                &q.day().to_string(),
-                &serde_json::json!({"binding": &old, "quote": q}),
-            )?;
-        }
-        c.execute(
-            "DELETE FROM finance_market_quotes WHERE security=?1",
-            [security],
-        )?;
+        archive_market_quotes(c, security, Some(&old))?;
         c.execute(
             "DELETE FROM finance_security_bindings WHERE security=?1",
             [security],
@@ -182,17 +176,7 @@ pub fn unbind(c: &Connection, security: &str) -> Result<bool, Error> {
     Ok(result.unwrap())
 }
 pub fn validate(c: &Connection) -> Result<(), Error> {
-    for b in bindings(c)? {
-        let exists: bool = c.query_row(
-            "SELECT EXISTS(SELECT 1 FROM finance_securities WHERE id=?1)",
-            [b.security],
-            |r| r.get(0),
-        )?;
-        if !exists {
-            return Err(Error::Invalid);
-        }
-    }
-    Ok(())
+    bindings(c).map(|_| ())
 }
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct Entry {

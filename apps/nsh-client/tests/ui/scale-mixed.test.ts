@@ -79,13 +79,11 @@ async function start(
     enabled: true,
   },
   overrides: NonNullable<HostOptions["handlers"]> = {},
-  manualClock = false,
   preferences: Record<string, string> = {},
-  openScale = true,
   modules: OpenOptions["modules"] = undefined,
 ): Promise<App> {
   const app = await open("../..", {
-    clock: manualClock ? {} : undefined,
+    clock: { time: Date.parse("2026-11-19T12:00:00Z") },
     locale: "en-US",
     platform: "android",
     reducedMotion: true,
@@ -109,7 +107,6 @@ async function start(
   app.onDialog(acceptMeasurement);
   // The navigation shell mounts before the Today provider has linked.
   await app.waitFor("label:Settings");
-  if (!openScale) return app;
   await openScalePage(app);
   return app;
 }
@@ -370,7 +367,7 @@ function raceBridge() {
 
 async function startRace() {
   const bridge = raceBridge();
-  const app = await start(true, true, undefined, {}, false, {}, true, bridge.modules);
+  const app = await start(true, true, undefined, {}, {}, bridge.modules);
   const sessionId = await connect(app);
   const delivery = packet(app, sessionId, STABLE);
   await waitForNative(app, () => bridge.feeds.length === 1);
@@ -653,14 +650,20 @@ test("scale mixed: retained draft keeps its chosen algorithm and frozen profile 
 }, 30000);
 
 test("scale mixed: unsupported model is recoverable and never claims missing impedance or completion", async () => {
-  const app = await start(true, true, undefined, {}, true, {
-    "fixture.settings": JSON.stringify({
-      height_cm: 170,
-      sex: "male",
-      birth_date: "1946-01-01",
-      scale_algorithm: "wu2015",
-    }),
-  });
+  const app = await start(
+    true,
+    true,
+    undefined,
+    {},
+    {
+      "fixture.settings": JSON.stringify({
+        height_cm: 170,
+        sex: "male",
+        birth_date: "1946-01-01",
+        scale_algorithm: "wu2015",
+      }),
+    },
+  );
   const sessionId = await connect(app);
   await packet(app, sessionId, STABLE);
   await app.waitFor("Reading body composition…");
@@ -936,7 +939,7 @@ test("scale mixed: dynamic weight invalidates the old preview until a new stable
 }, 30000);
 
 test("scale mixed: stable weight invites the owner to stay on for composition", async () => {
-  const app = await start(true, true, undefined, {}, true);
+  const app = await start();
   const sessionId = await connect(app);
   await packet(app, sessionId, STABLE);
   await app.waitFor("Weight is stable. Stay on the scale a little longer.");
@@ -970,7 +973,7 @@ test("scale mixed: moving readings update live without offering to save", async 
 }, 30000);
 
 test("scale mixed: a slow composition reading stays unfinished without restarting for duplicates", async () => {
-  const app = await start(true, true, undefined, {}, true);
+  const app = await start();
   const sessionId = await connect(app);
   await packet(app, sessionId, STABLE);
   if (!app.clock) throw new Error("Expected a manual clock");
@@ -988,7 +991,7 @@ test("scale mixed: a slow composition reading stays unfinished without restartin
 }, 30000);
 
 test("scale mixed: late composition completes and zero impedance cannot erase its save token", async () => {
-  const app = await start(true, true, undefined, {}, true);
+  const app = await start();
   const sessionId = await connect(app);
   await packet(app, sessionId, STABLE);
   if (!app.clock) throw new Error("Expected a manual clock");
@@ -1005,7 +1008,7 @@ test("scale mixed: late composition completes and zero impedance cannot erase it
 }, 30000);
 
 test("scale mixed: an unfinished draft offers a fresh session and rejects old notifications", async () => {
-  const app = await start(true, true, undefined, {}, true);
+  const app = await start();
   const sessionId = await connect(app);
   await packet(app, sessionId, STABLE);
   await app.waitFor("Reading body composition…");
@@ -1120,7 +1123,6 @@ test("scale mixed: notifications during profile initialization are replayed only
               acknowledge = resolve;
             }),
     },
-    true,
   );
   const sessionId = await connect(app, false);
   await packet(app, sessionId, STABLE);
@@ -1153,7 +1155,6 @@ test("scale mixed: rejected profile after clock sync discards buffered readings 
               acknowledge = resolve;
             }),
     },
-    true,
   );
   const sessionId = await connect(app, false);
   await packet(app, sessionId, STABLE);
@@ -1204,7 +1205,7 @@ test("scale mixed: reopening remembers a successfully initialized scale without 
 }, 30000);
 
 test("scale mixed: no notification times out and permits direct retry without rescanning", async () => {
-  const app = await start(true, true, { available: true, enabled: true }, {}, true);
+  const app = await start();
   const sessionId = await connect(app);
   const clock = app.clock;
   if (!clock) throw new Error("Expected a manual clock");
@@ -1230,7 +1231,6 @@ test("scale mixed: a failed saved-scale connection offers a fresh scan", async (
     {
       "ble.connect": () => ({ connected: ++attempts === 1 }),
     },
-    true,
   );
   const sessionId = await connect(app);
   await packet(app, sessionId, "rCkAaOLCAgAFQAAAAAAAAAAp1RE=");

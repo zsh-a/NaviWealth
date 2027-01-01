@@ -166,7 +166,7 @@ fn record(kind: RecordType) -> SourceSet {
     }
 }
 
-pub(in crate::extension_host) fn sources(query: &Query) -> SourceSet {
+pub(in crate::extension_host) fn sources_for(query: &Query, manifest: &Manifest) -> SourceSet {
     match query {
         Query::TodaySummary {} => {
             JOURNAL
@@ -226,7 +226,7 @@ pub(in crate::extension_host) fn sources(query: &Query) -> SourceSet {
         Query::AssetArchive { .. } => financial(),
         Query::PortfolioHistory { .. } | Query::AssetHistory { .. } => JOURNAL | HOLDINGS | RATES,
         Query::AssetHistoryBreakdown { .. } => JOURNAL | HOLDINGS | RATES | ARCHIVE,
-        Query::Health { .. } => health(),
+        Query::Health { .. } => health_sources(manifest),
         Query::IntegrationStatus {} => INTEGRATION_STATUS,
         Query::Records { kinds, .. } | Query::RecordDays { kinds, .. } => kinds
             .iter()
@@ -263,14 +263,6 @@ fn health_sources(manifest: &Manifest) -> SourceSet {
         })
 }
 
-pub(in crate::extension_host) fn sources_for(query: &Query, manifest: &Manifest) -> SourceSet {
-    if matches!(query, Query::Health { .. }) {
-        health_sources(manifest)
-    } else {
-        sources(query)
-    }
-}
-
 /// A package-wide observation is useful for custom compositions that read
 /// several independently granted resources. It uses the same source clocks.
 pub(in crate::extension_host) fn package_sources(
@@ -298,7 +290,7 @@ pub(in crate::extension_host) fn package_sources(
         set |= SNAPSHOTS;
     }
     if can(Permission::ReadToday) {
-        set |= sources(&Query::TodaySummary {});
+        set |= sources_for(&Query::TodaySummary {}, owner.manifest());
     }
     if can(Permission::ReadRecords) {
         set |= JOURNAL | HOLDINGS | MEALS | WEIGHTS | wearable() | EVENTS | DRAFTS;
@@ -446,6 +438,8 @@ mod tests {
             offset: 0,
             limit: 3,
         };
+        let owner = host::get("events").unwrap();
+        let sources = |query: &Query| sources_for(query, owner.manifest());
         let today = revision(sources(&Query::TodaySummary {}));
         let records = revision(record(RecordType::Event));
         let review = revision(sources(&Query::ReviewSummary { selection }));

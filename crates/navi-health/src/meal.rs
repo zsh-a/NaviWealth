@@ -161,6 +161,21 @@ impl Occurrence {
     }
 }
 
+pub(crate) fn valid_foods(
+    foods: &[Food],
+    origin: Option<&MealExtensionOrigin>,
+    has_model_metadata: bool,
+) -> bool {
+    (1..=MAX_FOODS_PER_MEAL).contains(&foods.len())
+        && foods.iter().all(|food| food.validate().is_ok())
+        && match origin {
+            Some(origin) => origin.is_valid() && !has_model_metadata,
+            None => foods
+                .iter()
+                .all(|food| food.source != crate::nutrition::FoodSource::ExtensionEstimate),
+        }
+}
+
 impl Meal {
     /// What the meal adds up to.
     pub fn total(&self) -> Nutrients {
@@ -170,16 +185,11 @@ impl Meal {
     /// Whether it can be kept: an id and 1 to 30 valid foods.
     pub fn is_valid(&self) -> bool {
         !self.id.is_empty()
-            && (1..=MAX_FOODS_PER_MEAL).contains(&self.foods.len())
-            && self.foods.iter().all(|food| food.validate().is_ok())
-            && (self.extension_origin.is_some()
-                || !self
-                    .foods
-                    .iter()
-                    .any(|food| food.source == crate::nutrition::FoodSource::ExtensionEstimate))
-            && self.extension_origin.as_ref().is_none_or(|origin| {
-                origin.is_valid() && self.model.is_none() && self.prompt_version.is_none()
-            })
+            && valid_foods(
+                &self.foods,
+                self.extension_origin.as_ref(),
+                self.model.is_some() || self.prompt_version.is_some(),
+            )
     }
 }
 
@@ -288,31 +298,6 @@ pub fn summarize<'a>(meals: impl IntoIterator<Item = &'a Meal>, day: Day) -> Day
     summary
 }
 
-/// One meal's stored form: a database row's body.
-pub fn encode_meal(meal: &Meal) -> String {
-    serde_json::to_string(meal).unwrap_or_default()
-}
-
-/// The meal in a row's `raw` body, if it can be read and is valid (logged
-/// otherwise).
-pub fn decode_meal(raw: &str) -> Option<Meal> {
-    checked(serde_json::from_str::<Meal>(raw))
-}
-
-fn checked(read: serde_json::Result<Meal>) -> Option<Meal> {
-    match read {
-        Ok(meal) if meal.is_valid() => Some(meal),
-        Ok(meal) => {
-            log::warn!("meals: dropped invalid meal {}", meal.id);
-            None
-        }
-        Err(error) => {
-            log::warn!("meals: dropped unreadable meal: {error}");
-            None
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -404,15 +389,5 @@ mod tests {
             .collect();
         assert_eq!(ids, ["a", "b"]);
         assert_eq!(summarize(&meals, day("2026-11-13")), DaySummary::default());
-    }
-
-    #[test]
-    fn a_row_body_round_trips_and_refuses_bad_meals() {
-        let kept = meal("a", "2026-11-12", 10, 200.0);
-        assert_eq!(decode_meal(&encode_meal(&kept)), Some(kept));
-        let mut broken = serde_json::to_value(meal("b", "2026-11-12", 11, 200.0)).unwrap();
-        broken["foods"][0]["grams"] = serde_json::json!(-5);
-        assert_eq!(decode_meal(&broken.to_string()), None);
-        assert_eq!(decode_meal("not json"), None);
     }
 }

@@ -16,8 +16,7 @@ use crate::{
     },
     i18n::catalog::copy,
 };
-pub(in crate::extension_host) use consent::Failure;
-pub(crate) use consent::Phase;
+use consent::Failure;
 
 #[derive(Clone)]
 pub(crate) struct Details {
@@ -31,25 +30,12 @@ pub(crate) struct Details {
     pub schema: String,
     pub max_output_tokens: u32,
 }
-pub(crate) type Review = consent::Review<Details>;
 
 pub(crate) fn busy() -> bool {
     consent::busy::<Details>()
 }
-pub(crate) fn review() -> Option<Review> {
-    consent::review::<Details>()
-}
-pub(crate) fn watch() {
-    consent::watch::<Details>();
-}
-pub(crate) fn cancel(ticket: u64) {
-    consent::cancel::<Details>(ticket);
-}
 pub(crate) fn discard() {
     consent::discard::<Details>();
-}
-pub(crate) fn send(ticket: u64) -> Result<(), String> {
-    consent::send::<Details>(ticket)
 }
 
 fn current_account(account: &ModelAccount) -> bool {

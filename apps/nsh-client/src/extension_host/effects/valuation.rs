@@ -1,7 +1,7 @@
 //! Native valuation maintenance: immutable observations and their actual
 //! provenance. Querying reads only local snapshots and bounded archive pages;
 //! every refresh or editor is an explicit native owner action.
-use super::portfolio::{period_window, sample_indices};
+use super::portfolio::{archive_page, period_window, sample_indices};
 use crate::{
     features::finance::{
         history, ledger as finance, market,
@@ -19,7 +19,7 @@ use navi_extensions::{
 };
 use navi_finance::{
     currency::{self, Currency, FxRate},
-    history::{ArchivePage, CloseKey, DailyBar, Instrument, PriceChange},
+    history::{CloseKey, DailyBar, Instrument, PriceChange},
 };
 use navi_health::meal::Day;
 
@@ -189,18 +189,6 @@ fn validate_security(security: Option<&str>) -> Result<(), String> {
         return Err("This holding is unavailable.".into());
     }
     Ok(())
-}
-fn archive_page<T, U>(
-    request: &PageRequest,
-    data: ArchivePage<T>,
-    project: impl FnMut(T) -> U,
-) -> Page<U> {
-    Page {
-        offset: request.offset,
-        limit: request.limit,
-        total: data.total,
-        items: data.items.into_iter().map(project).collect(),
-    }
 }
 pub(super) fn bar(row: DailyBar) -> ValuationBar {
     ValuationBar {

@@ -23,8 +23,8 @@ import {
   TaskSheet,
 } from "naviwealth-sdk/ui";
 import { computed, effect, linkedSignal, type Signal, signal, View } from "nsh";
-import { chartAmount } from "./account";
 import type { AssetPages } from "./continuous";
+import { chartValue } from "./history";
 import { tr } from "./i18n";
 import { useForecastPeriod } from "./layout";
 
@@ -191,7 +191,7 @@ function Projection(props: {
   const plot = computed(() =>
     props.data.points.map(({ day, minor }) => ({
       day,
-      value: chartAmount(minor),
+      value: chartValue(minor),
       amount: amount(minor),
     })),
   );

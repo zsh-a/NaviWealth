@@ -72,11 +72,7 @@ impl Command {
             }
             Self::OpenReviewNote { selection, day } => {
                 QueryKind::ReviewSummary.check_permission(manifest, granted)?;
-                let spec = manifest
-                    .inputs
-                    .review
-                    .as_ref()
-                    .ok_or("missing Review input spec")?;
+                let spec = manifest.review_spec()?;
                 spec.check_selection(selection)?;
                 spec.check_section(ReviewSection::Notes)?;
                 if civil(day).is_none() {
@@ -85,11 +81,7 @@ impl Command {
             }
             Self::ReviewReading { selection, target } => {
                 QueryKind::ReviewReading.check_permission(manifest, granted)?;
-                let spec = manifest
-                    .inputs
-                    .review
-                    .as_ref()
-                    .ok_or("missing Review input spec")?;
+                let spec = manifest.review_spec()?;
                 spec.check_selection(selection)?;
                 target.check(spec, *selection)?;
             }
@@ -100,12 +92,7 @@ impl Command {
                 day,
             } => {
                 QueryKind::ReviewEventDetail.check_permission(manifest, granted)?;
-                manifest
-                    .inputs
-                    .review
-                    .as_ref()
-                    .ok_or("missing Review input spec")?
-                    .check_selection(selection)?;
+                manifest.review_spec()?.check_selection(selection)?;
                 event.check()?;
                 if !crate::review::valid_review_event_id(id) || civil(day).is_none() {
                     return Err("invalid native Review event identity or day".into());
@@ -113,12 +100,7 @@ impl Command {
             }
             Self::OpenReviewBody { selection, target } => {
                 QueryKind::ReviewBodyDetail.check_permission(manifest, granted)?;
-                manifest
-                    .inputs
-                    .review
-                    .as_ref()
-                    .ok_or("missing Review input spec")?
-                    .check_selection(selection)?;
+                manifest.review_spec()?.check_selection(selection)?;
                 if let ReviewBodyTarget::WeightDay { day } = target
                     && civil(day).is_none()
                 {
@@ -127,21 +109,13 @@ impl Command {
             }
             Self::OpenReviewFinance { selection, target } => {
                 QueryKind::ReviewFinanceDetail.check_permission(manifest, granted)?;
-                let spec = manifest
-                    .inputs
-                    .review
-                    .as_ref()
-                    .ok_or("missing Review input spec")?;
+                let spec = manifest.review_spec()?;
                 spec.check_selection(selection)?;
                 target.check(*selection)?;
             }
             Self::OpenReviewDining { selection } => {
                 QueryKind::ReviewSummary.check_permission(manifest, granted)?;
-                let spec = manifest
-                    .inputs
-                    .review
-                    .as_ref()
-                    .ok_or("missing Review input spec")?;
+                let spec = manifest.review_spec()?;
                 spec.check_selection(selection)?;
                 spec.check_section(ReviewSection::Finance)?;
                 spec.check_section(ReviewSection::Health)?;

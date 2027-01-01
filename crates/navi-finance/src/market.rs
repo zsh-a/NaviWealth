@@ -347,7 +347,17 @@ pub fn parse_fx(
         source: "frankfurter:ecb".into(),
     })
 }
+
+pub struct Observations {
+    pub(crate) bindings: Vec<catalog::SecurityBinding>,
+    pub quotes: Vec<MarketQuote>,
+}
+
 pub fn load(c: &Connection) -> Result<Vec<MarketQuote>, Error> {
+    Ok(observations(c)?.quotes)
+}
+
+pub fn observations(c: &Connection) -> Result<Observations, Error> {
     let mut stmt=c.prepare("SELECT security,symbol,currency,provider,price,observed_at,fetched_at,previous_close_only,day FROM finance_market_quotes ORDER BY day,security")?;
     let rows = stmt.query_map([], |r| {
         Ok((
@@ -399,7 +409,10 @@ pub fn load(c: &Connection) -> Result<Vec<MarketQuote>, Error> {
         }
         out.push(q);
     }
-    Ok(out)
+    Ok(Observations {
+        bindings,
+        quotes: out,
+    })
 }
 /// False means an older asynchronous result was ignored, preserving the newer mark.
 pub fn save(c: &Connection, q: &MarketQuote, now: Timestamp) -> Result<bool, Error> {
@@ -469,47 +482,101 @@ fn insert(tx: &Connection, q: &MarketQuote) -> Result<(), Error> {
 /// Keep all dated marks. Manual marks win a date tie; historical valuations
 /// can only see quotes whose trading day has already occurred.
 pub fn valued_book(c: &Connection, book: Book) -> Result<Book, Error> {
-    valued_book_with_quotes(c, book, &load(c)?)
+    observations(c)?.valued_book(c, book)
 }
 
-pub fn valued_book_with_quotes(
-    c: &Connection,
-    mut book: Book,
-    market: &[MarketQuote],
-) -> Result<Book, Error> {
-    // Final raw daily closes supersede a sampled intraday mark on the same date.
-    let mut closed = HashMap::<String, HashSet<Date>>::new();
-    let mut closes = Vec::new();
-    for binding in catalog::bindings(c).map_err(|_| Error::Invalid)? {
-        let days = closed.entry(binding.security.clone()).or_default();
-        for bar in
-            crate::history::bars(c, &binding, Date::MIN, Date::MAX).map_err(|_| Error::Invalid)?
-        {
-            days.insert(bar.day);
-            closes.push(Quote {
-                security: binding.security.clone(),
-                day: bar.day,
-                price: bar.close,
-            });
+impl Observations {
+    pub fn valued_book(&self, c: &Connection, mut book: Book) -> Result<Book, Error> {
+        // Final raw daily closes supersede a sampled intraday mark on the same date.
+        let mut closed = HashMap::<String, HashSet<Date>>::new();
+        let mut closes = Vec::new();
+        for binding in &self.bindings {
+            let days = closed.entry(binding.security.clone()).or_default();
+            for bar in crate::history::bars(c, binding, Date::MIN, Date::MAX)
+                .map_err(|_| Error::Invalid)?
+            {
+                days.insert(bar.day);
+                closes.push(Quote {
+                    security: binding.security.clone(),
+                    day: bar.day,
+                    price: bar.close,
+                });
+            }
+        }
+        let mut quotes = self
+            .quotes
+            .iter()
+            .map(|q| Quote {
+                security: q.security.clone(),
+                day: q.day(),
+                price: q.price,
+            })
+            .filter(|q| {
+                closed
+                    .get(&q.security)
+                    .is_none_or(|days| !days.contains(&q.day))
+            })
+            .collect::<Vec<_>>();
+        quotes.append(&mut closes);
+        quotes.extend(book.quotes);
+        book.quotes = quotes;
+        Ok(book)
+    }
+}
+
+pub enum PriceSource {
+    Manual,
+    Close(String),
+    Sampled {
+        observed_at: jiff::Timestamp,
+        previous_close: bool,
+    },
+}
+
+impl PriceSource {
+    pub fn provider(&self) -> String {
+        match self {
+            Self::Manual => "manual".into(),
+            Self::Close(provider) => provider.clone(),
+            Self::Sampled { .. } => "tencent".into(),
         }
     }
-    let mut quotes = market
+}
+
+pub fn price_source(
+    c: &Connection,
+    quote: &Quote,
+    bindings: &[catalog::SecurityBinding],
+    samples: &[MarketQuote],
+) -> Result<Option<PriceSource>, crate::history::Error> {
+    if crate::history::has_manual_price(c, quote)? {
+        return Ok(Some(PriceSource::Manual));
+    }
+    let Some(binding) = bindings.iter().find(|b| b.security == quote.security) else {
+        return Ok(None);
+    };
+    if let Some(bar) = crate::history::bars(c, binding, quote.day, quote.day)?
+        .into_iter()
+        .find(|bar| bar.close == quote.price)
+    {
+        return Ok(Some(PriceSource::Close(bar.provider)));
+    }
+    let Some(symbol) = canonical_binding(binding) else {
+        return Ok(None);
+    };
+    Ok(samples
         .iter()
-        .map(|q| Quote {
-            security: q.security.clone(),
-            day: q.day(),
-            price: q.price,
+        .find(|mark| {
+            mark.security == quote.security
+                && mark.symbol == symbol
+                && mark.currency == binding.currency
+                && mark.price == quote.price
+                && mark.day() == quote.day
         })
-        .filter(|q| {
-            closed
-                .get(&q.security)
-                .is_none_or(|days| !days.contains(&q.day))
-        })
-        .collect::<Vec<_>>();
-    quotes.append(&mut closes);
-    quotes.extend(book.quotes);
-    book.quotes = quotes;
-    Ok(book)
+        .map(|mark| PriceSource::Sampled {
+            observed_at: mark.observed_at,
+            previous_close: mark.previous_close_only,
+        }))
 }
 
 /// Validate backup/restore rows without rewriting them.

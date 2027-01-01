@@ -584,39 +584,19 @@ impl QueryKind {
             Self::Portfolio if has(manifest, granted, Permission::ReadPortfolio) => Ok(()),
             Self::ReviewReading => {
                 Self::ReviewSummary.check_permission(manifest, granted)?;
-                manifest
-                    .inputs
-                    .review
-                    .as_ref()
-                    .ok_or("missing Review input spec")?
-                    .check_reading_details()
+                manifest.review_spec()?.check_reading_details()
             }
             Self::ReviewEventDetail => {
                 Self::ReviewSummary.check_permission(manifest, granted)?;
-                manifest
-                    .inputs
-                    .review
-                    .as_ref()
-                    .ok_or("missing Review input spec")?
-                    .check_event_details()
+                manifest.review_spec()?.check_event_details()
             }
             Self::ReviewBodyDetail => {
                 Self::ReviewSummary.check_permission(manifest, granted)?;
-                manifest
-                    .inputs
-                    .review
-                    .as_ref()
-                    .ok_or("missing Review input spec")?
-                    .check_health_details()
+                manifest.review_spec()?.check_health_details()
             }
             Self::ReviewFinanceDetail => {
                 Self::ReviewSummary.check_permission(manifest, granted)?;
-                manifest
-                    .inputs
-                    .review
-                    .as_ref()
-                    .ok_or("missing Review input spec")?
-                    .check_finance_details()
+                manifest.review_spec()?.check_finance_details()
             }
             Self::ReviewSummary
                 if has(manifest, granted, Permission::ReadReview)

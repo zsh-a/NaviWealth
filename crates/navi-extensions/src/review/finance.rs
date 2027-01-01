@@ -43,11 +43,7 @@ impl ReviewFinanceDetailKind {
 
 impl ReviewFinanceDetail {
     pub fn check(&self, manifest: &Manifest, today: &str) -> Result<(), String> {
-        let spec = manifest
-            .inputs
-            .review
-            .as_ref()
-            .ok_or("missing Review input spec")?;
+        let spec = manifest.review_spec()?;
         spec.check_finance_details()?;
         spec.check_selection(&self.selection)?;
         let (from, to, _) = check_spans(

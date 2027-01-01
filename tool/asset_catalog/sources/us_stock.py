@@ -23,7 +23,6 @@ from __future__ import annotations
 
 import argparse
 import csv
-import io
 import logging
 import pathlib
 import re
@@ -69,22 +68,7 @@ def parse_nasdaqlisted_line(row: Mapping[str, str]) -> dict[str, str] | None:
 
     Header: ``Symbol|Security Name|Market Category|Test Issue|...|ETF|...``
     """
-    symbol = (row.get("Symbol") or "").strip()
-    name = (row.get("Security Name") or "").strip()
-    if not symbol or not name:
-        return None
-    if (row.get("Test Issue") or "").strip().upper() == "Y":
-        return None
-    if _drop_name(name):
-        return None
-    is_etf = (row.get("ETF") or "").strip().upper() == "Y"
-    return make_row(
-        symbol=symbol,
-        market="us_stock",
-        type_name="etf" if is_etf else "stock",
-        currency="USD",
-        name_en=name,
-    )
+    return _parse_listing(row, row.get("Symbol"))
 
 
 def parse_otherlisted_line(row: Mapping[str, str]) -> dict[str, str] | None:
@@ -92,7 +76,11 @@ def parse_otherlisted_line(row: Mapping[str, str]) -> dict[str, str] | None:
 
     Header: ``ACT Symbol|Security Name|Exchange|CQS Symbol|ETF|Round Lot Size|Test Issue|NASDAQ Symbol``
     """
-    symbol = (row.get("ACT Symbol") or row.get("NASDAQ Symbol") or "").strip()
+    return _parse_listing(row, row.get("ACT Symbol") or row.get("NASDAQ Symbol"))
+
+
+def _parse_listing(row: Mapping[str, str], symbol: str | None) -> dict[str, str] | None:
+    symbol = (symbol or "").strip()
     name = (row.get("Security Name") or "").strip()
     if not symbol or not name:
         return None

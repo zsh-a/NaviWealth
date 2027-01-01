@@ -60,36 +60,3 @@ def classify_a_share(market: str, code: str) -> str | None:
         return None
 
     return None
-
-
-def detect_market_from_code(code: str) -> str | None:
-    """Best-effort reverse lookup when only the bare code is known.
-
-    Used as a fallback when an upstream feed returns codes without an
-    explicit market hint. Ambiguous codes (e.g. ``00xxxx`` could be a
-    Shenzhen stock or a Shanghai index) are resolved by picking the
-    tradable interpretation; callers that already know the market should
-    pass it explicitly to ``classify_a_share`` instead.
-    """
-    if not code or len(code) != 6 or not code.isdigit():
-        return None
-
-    p1 = code[0]
-    p2 = code[:2]
-    p3 = code[:3]
-
-    if p2 in ("60", "68"):
-        return MARKET_SH
-    if p2 in ("00", "30"):
-        return MARKET_SZ
-    if p2 in ("83", "87", "92"):
-        return MARKET_BJ
-    if p1 == "5":
-        return MARKET_SH
-    if p2 in ("15", "16"):
-        return MARKET_SZ
-    if p3 in ("110", "113"):
-        return MARKET_SH
-    if p2 == "12":
-        return MARKET_SZ
-    return None

@@ -571,39 +571,6 @@ impl Draft {
 
 pub const MAX_RECORDS: usize = 10;
 
-pub(super) fn records_schema() -> Value {
-    let meal = navi_health::recognition::response_schema();
-    json!({"type":"array","minItems":1,"maxItems":MAX_RECORDS,"items":{"type":"object","additionalProperties":false,
-    "required":["kind","day"],"properties":{
-        "kind":{"type":"string","enum":["money","meal","weight","trade","balance","price","note","account","budget"]},
-        "day":{"type":"string"},
-        "time":{"type":["string","null"],"description":"Meal or weight only: explicit local HH:MM, otherwise null. For money use money.time."},
-        "money":{"anyOf":[navi_finance::recognition::schema(),{"type":"null"}]},
-        "meal":{"anyOf":[meal,{"type":"null"}]},
-        "slot":{"type":["string","null"],"enum":["breakfast","lunch","dinner","snack",null]},
-        "weight_kg":{"type":["number","null"]},
-        "trade":{"anyOf":[{"type":"object","additionalProperties":false,
-            "required":["security","currency","kind","quantity","unit_price","amount","fee","cash"],
-            "properties":{"security":{"type":"string"},"currency":{"enum":["CNY","HKD","USD"],"type":"string"},
-                "kind":{"enum":["opening","buy","sell","dividend"],"type":"string"},
-                "quantity":{"type":["string","null"]},"unit_price":{"type":["string","null"]},
-                "amount":{"type":["string","null"]},"fee":{"type":["string","null"]},
-                "cash":{"type":["string","null"]}}},{"type":"null"}]},
-        "balance":{"anyOf":[{"type":"object","additionalProperties":false,"required":["account","actual"],
-            "properties":{"account":{"type":"string"},"actual":{"type":"string"}}},{"type":"null"}]},
-        "price":{"anyOf":[{"type":"object","additionalProperties":false,"required":["security","currency","unit_price"],
-            "properties":{"security":{"type":"string"},"currency":{"enum":["CNY","HKD","USD"],"type":"string"},"unit_price":{"type":"string"}}},{"type":"null"}]},
-        "note":{"type":["string","null"]},
-        "account":{"anyOf":[{"type":"object","additionalProperties":false,"required":["name","purpose","currency","opening"],
-            "properties":{"name":{"type":"string"},
-                "purpose":{"enum":["cash","bank","wallet","brokerage","credit","loan"],"type":"string"},
-                "currency":{"enum":["CNY","HKD","USD"],"type":"string"},
-                "opening":{"type":["string","null"]}}},{"type":"null"}]},
-        "budget":{"anyOf":[{"type":"object","additionalProperties":false,"required":["monthly"],
-            "properties":{"monthly":{"type":["string","null"]}}},{"type":"null"}]}
-    }}})
-}
-
 #[derive(Debug, thiserror::Error)]
 #[error("the model returned an invalid or contradictory record draft")]
 pub struct InvalidCapture;
@@ -697,12 +664,8 @@ pub fn parse_records(value: &Value) -> Result<Vec<Record>, &'static str> {
             }
             _ => return Err(GENERIC),
         };
-        let record = match Some(kind) {
-            Some("money")
-                if item["meal"].is_null()
-                    && item["weight_kg"].is_null()
-                    && item["slot"].is_null() =>
-            {
+        let record = match kind {
+            "money" => {
                 let draft: MoneyDraft =
                     serde_json::from_value(item["money"].clone()).map_err(|_| GENERIC)?;
                 if !draft.valid() {
@@ -710,7 +673,7 @@ pub fn parse_records(value: &Value) -> Result<Vec<Record>, &'static str> {
                 }
                 Record::Money { day, draft, images }
             }
-            Some("meal") if item["money"].is_null() && item["weight_kg"].is_null() => {
+            "meal" => {
                 let slot: MealSlot = serde_json::from_value(item["slot"].clone())
                     .map_err(|_| "capture_invalid_meal_slot")?;
                 let estimate = navi_health::recognition::parse_recognition(
@@ -738,9 +701,7 @@ pub fn parse_records(value: &Value) -> Result<Vec<Record>, &'static str> {
                     portion: None,
                 }
             }
-            Some("weight")
-                if item["money"].is_null() && item["meal"].is_null() && item["slot"].is_null() =>
-            {
+            "weight" => {
                 let kg = item["weight_kg"]
                     .as_f64()
                     .filter(|kg| valid_kg(*kg))
@@ -752,7 +713,7 @@ pub fn parse_records(value: &Value) -> Result<Vec<Record>, &'static str> {
                     images,
                 }
             }
-            Some("trade") => {
+            "trade" => {
                 let body = &item["trade"];
                 let security = security_id(body).map_err(|_| GENERIC)?;
                 let currency = record_currency(body).map_err(|_| GENERIC)?;
@@ -786,11 +747,10 @@ pub fn parse_records(value: &Value) -> Result<Vec<Record>, &'static str> {
                 } else {
                     minor(&body["fee"], false).map_err(|_| GENERIC)?
                 };
-                if cash.as_ref().is_some_and(|a| {
-                    !a.is_cash()
-                        || a.kind() != navi_finance::account::AccountKind::Assets
-                        || a.currency() != currency
-                }) || kind == holdings::Kind::Opening && (cash.is_some() || fee != 0)
+                if cash
+                    .as_ref()
+                    .is_some_and(|a| !a.is_settlement_cash(currency))
+                    || kind == holdings::Kind::Opening && (cash.is_some() || fee != 0)
                     || kind == holdings::Kind::Dividend && amount <= fee
                 {
                     return Err(GENERIC);
@@ -807,7 +767,7 @@ pub fn parse_records(value: &Value) -> Result<Vec<Record>, &'static str> {
                     cash,
                 }
             }
-            Some("balance") => {
+            "balance" => {
                 let body = &item["balance"];
                 let account: Account =
                     serde_json::from_value(body["account"].clone()).map_err(|_| GENERIC)?;
@@ -825,7 +785,7 @@ pub fn parse_records(value: &Value) -> Result<Vec<Record>, &'static str> {
                     actual,
                 }
             }
-            Some("price") => {
+            "price" => {
                 let body = &item["price"];
                 Record::Price {
                     day,
@@ -837,7 +797,7 @@ pub fn parse_records(value: &Value) -> Result<Vec<Record>, &'static str> {
                         .ok_or(GENERIC)?,
                 }
             }
-            Some("note") => {
+            "note" => {
                 let text = item["note"].as_str().ok_or(GENERIC)?.trim();
                 if !crate::features::review::notes::valid(text) {
                     return Err(GENERIC);
@@ -847,7 +807,7 @@ pub fn parse_records(value: &Value) -> Result<Vec<Record>, &'static str> {
                     text: text.to_owned(),
                 }
             }
-            Some("account") => {
+            "account" => {
                 let body = &item["account"];
                 let purpose: navi_finance::account::AccountPurpose =
                     serde_json::from_value(body["purpose"].clone()).map_err(|_| GENERIC)?;
@@ -876,7 +836,7 @@ pub fn parse_records(value: &Value) -> Result<Vec<Record>, &'static str> {
                     opening,
                 }
             }
-            Some("budget") => {
+            "budget" => {
                 let body = &item["budget"];
                 let monthly = if body["monthly"].is_null() {
                     None

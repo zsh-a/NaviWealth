@@ -7,7 +7,11 @@ use jiff::civil::Date;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::{WearableDayInput, io::civil, valid_extension_id};
+use crate::{
+    WearableDayInput,
+    io::{civil, display_text},
+    valid_extension_id,
+};
 
 pub const MAX_INTEGRATION_STATE_BYTES: usize = 32 * 1024;
 pub const MAX_INTEGRATION_INPUT_BYTES: usize = 4 * 1024;
@@ -31,10 +35,6 @@ pub struct IntegrationSpec {
     pub foreground: bool,
     pub tasks: Vec<String>,
     pub health_observations: bool,
-}
-
-fn display_text(value: &str, max: usize) -> bool {
-    !value.trim().is_empty() && value.chars().count() <= max && !value.chars().any(char::is_control)
 }
 
 // Require canonical, ASCII HTTPS origins. There is no wildcard, user-info,

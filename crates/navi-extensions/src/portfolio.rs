@@ -6,7 +6,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use jiff::{Span, civil::Date};
 use serde::{Deserialize, Serialize};
 
-use crate::io::{civil, exact_integer, required_nullable};
+use crate::io::{
+    civil, currency, display_text, exact_integer, missing_currencies, parse_exact_integer,
+    required_nullable,
+};
 
 /// Compact upper bound for all three Portfolio pages and the watchlist. The
 /// conservative maximal encoding is under 192,000 bytes (32 maximal 1,497-byte
@@ -318,17 +321,6 @@ pub struct PortfolioHistoryResult {
     pub points: Vec<PortfolioHistoryPoint>,
 }
 
-fn currency(value: &str) -> bool {
-    matches!(value, "CNY" | "HKD" | "USD")
-}
-
-fn missing_currencies(values: &[String]) -> bool {
-    let mut seen = BTreeSet::new();
-    values
-        .iter()
-        .all(|value| matches!(value.as_str(), "HKD" | "USD") && seen.insert(value))
-}
-
 pub(crate) fn valid_portfolio_id(value: &str) -> bool {
     !value.is_empty()
         && value.len() <= 180
@@ -336,20 +328,16 @@ pub(crate) fn valid_portfolio_id(value: &str) -> bool {
         && !value.chars().any(char::is_control)
 }
 
-fn label(value: &str, max: usize) -> bool {
-    !value.trim().is_empty() && value.chars().count() <= max && !value.chars().any(char::is_control)
-}
-
 fn provenance_day(value: Option<&str>, day: Date) -> bool {
     value.is_none_or(|value| civil(value).is_some_and(|date| date <= day))
 }
 
 fn provenance_source(value: Option<&str>) -> bool {
-    value.is_none_or(|value| label(value, 160))
+    value.is_none_or(|value| display_text(value, 160))
 }
 
 fn identity(id: &str, name: &str, currency_code: &str) -> bool {
-    valid_portfolio_id(id) && label(name, 80) && currency(currency_code)
+    valid_portfolio_id(id) && display_text(name, 80) && currency(currency_code)
 }
 
 impl PortfolioAccount {
@@ -379,10 +367,10 @@ impl PortfolioAccount {
 
 impl PortfolioHolding {
     pub(crate) fn check(&self, day: Date) -> Result<(), String> {
+        let cost = parse_exact_integer(&self.cost_minor).ok_or("invalid portfolio holding")?;
+        let value = parse_exact_integer(&self.value_minor).ok_or("invalid portfolio holding")?;
         if !identity(&self.id, &self.name, &self.currency)
             || !exact_integer(&self.quantity_scaled)
-            || !exact_integer(&self.cost_minor)
-            || !exact_integer(&self.value_minor)
             || !self.price_scaled.as_deref().is_none_or(exact_integer)
             || !matches!(self.basis.as_str(), "quote" | "cost")
             || !provenance_day(self.quote_day.as_deref(), day)
@@ -395,29 +383,19 @@ impl PortfolioHolding {
         if self.basis == "quote" && (self.quote_day.is_none() || self.price_scaled.is_none()) {
             return Err("quote-based portfolio holding requires quote date and price".into());
         }
-        let expected = if self.basis == "quote" {
-            self.value_minor
-                .parse::<i64>()
-                .ok()
-                .zip(self.cost_minor.parse::<i64>().ok())
-                .and_then(|(value, cost)| value.checked_sub(cost))
-                .map(|minor| minor.to_string())
+        let gain = if self.basis == "quote" {
+            value.checked_sub(cost)
         } else {
             None
         };
-        if self.unrealized_minor != expected {
+        if self.unrealized_minor != gain.map(|minor| minor.to_string()) {
             return Err("portfolio holding unrealized value disagrees with quote and cost".into());
         }
-        let cost = self.cost_minor.parse::<i64>().expect("checked cost");
-        let expected_ratio = if cost > 0 {
-            self.unrealized_minor.as_ref().map(|gain| {
-                let gain = i128::from(gain.parse::<i64>().expect("checked gain"));
-                let cost = i128::from(cost);
-                ((gain.abs() * 1000 + cost / 2) / cost * gain.signum()).to_string()
-            })
-        } else {
-            None
-        };
+        let expected_ratio = gain.filter(|_| cost > 0).map(|gain| {
+            let gain = i128::from(gain);
+            let cost = i128::from(cost);
+            ((gain.abs() * 1000 + cost / 2) / cost * gain.signum()).to_string()
+        });
         if self.unrealized_tenths != expected_ratio {
             return Err("holding unrealized percentage disagrees with exact native gain".into());
         }
@@ -495,10 +473,9 @@ impl PortfolioHolding {
 }
 
 fn amount(value: &str) -> Result<i128, String> {
-    if !exact_integer(value) {
-        return Err("invalid exact portfolio amount".into());
-    }
-    Ok(i128::from(value.parse::<i64>().expect("validated amount")))
+    parse_exact_integer(value)
+        .map(i128::from)
+        .ok_or_else(|| "invalid exact portfolio amount".into())
 }
 
 impl PortfolioSubtotal {
@@ -613,7 +590,7 @@ impl PortfolioDimension {
             Self::Member => {
                 key == "remainder"
                     || key.split_once(':').is_some_and(|(rank, name)| {
-                        matches!(rank, "1" | "2" | "3" | "4" | "5" | "6") && label(name, 86)
+                        matches!(rank, "1" | "2" | "3" | "4" | "5" | "6") && display_text(name, 86)
                     })
             }
         }
@@ -729,11 +706,10 @@ impl PortfolioResult {
             return Err("invalid liquidity projection".into());
         }
         if self.display_rates.iter().any(|(code, point)| {
-            !matches!(code.as_str(), "USD" | "HKD")
+            !crate::io::valid_rate_currency(code)
                 || !provenance_day(Some(&point.day), day)
                 || !provenance_source(Some(&point.source))
-                || !exact_integer(&point.rate_scaled)
-                || !point.rate_scaled.parse::<i64>().is_ok_and(|rate| rate > 0)
+                || parse_exact_integer(&point.rate_scaled).is_none_or(|rate| rate <= 0)
         }) {
             return Err("invalid portfolio display rate".into());
         }
@@ -768,8 +744,8 @@ impl PortfolioResult {
                 || !self.has_values
                 || !self.missing_currencies.is_empty()
                 || comparison.end_minor != self.net_minor
-                || !exact_integer(&comparison.start_minor)
-                || !exact_integer(&comparison.change_minor)
+                || start.to_string() != comparison.start_minor
+                || change.to_string() != comparison.change_minor
                 || end.checked_sub(start) != Some(change)
                 || (days < 30 && change == 0)
             {

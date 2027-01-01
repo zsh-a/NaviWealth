@@ -15,7 +15,5 @@ pub mod store;
 pub mod wearable;
 pub mod weight;
 
-pub use recognition::MealEstimate;
-
 /// Complete health storage contract for tools and domain fixtures.
 pub const SCHEMA: &str = concat!(include_str!("schema.sql"), include_str!("occurrence.sql"));

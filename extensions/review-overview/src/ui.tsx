@@ -4,16 +4,19 @@ import {
   ActionGroup,
   ContextHeader,
   DesignText,
+  DisclosureChevron,
   Footnote,
   PageStack,
   palette,
+  pressed,
   RowList,
   type RowListItem,
   SelectRow,
   Stack,
 } from "naviwealth-sdk/ui";
-import type { Signal } from "nsh";
+import type { Accessor, Signal } from "nsh";
 import { computed, View } from "nsh";
+import { Button } from "nsh/base";
 import type { JSX } from "nsh/types";
 
 export { ActionGroup, ContextHeader, Footnote, PageStack, SelectRow };
@@ -25,6 +28,37 @@ export const Rows = RowList;
 export const colors = palette();
 
 export { Stack };
+
+export function DisclosureRow(props: {
+  testID: string;
+  open: Signal<boolean>;
+  model: Accessor<{ title: string; subtitle: string }>;
+}) {
+  return (
+    <Button
+      testID={props.testID}
+      accessibilityState={{ expanded: props.open() }}
+      accessibilityLabel={[props.model().title, props.model().subtitle].join(" · ")}
+      activeStyle={pressed("row")}
+      onPress={() => props.open.set(!props.open())}
+      style={{
+        minHeight: 56,
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 10,
+        paddingVertical: 8,
+      }}
+    >
+      <View style={{ flex: 1, gap: 4 }}>
+        <DesignText variant="body">{props.model().title}</DesignText>
+        <DesignText variant="caption" tone="muted">
+          {props.model().subtitle}
+        </DesignText>
+      </View>
+      <DisclosureChevron expanded={props.open()} />
+    </Button>
+  );
+}
 
 export function Label(props: { children?: JSX.Element; muted?: boolean; small?: boolean }) {
   return (

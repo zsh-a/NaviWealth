@@ -712,9 +712,7 @@ pub(crate) fn session_ids_for_capture(
         .map_err(|e| e.to_string())
 }
 
-pub(crate) fn linked_capture_ids_indexed(
-    connection: &Connection,
-) -> Result<HashSet<String>, String> {
+pub fn linked_capture_ids(connection: &Connection) -> Result<HashSet<String>, String> {
     let mut q=connection.prepare(
         "SELECT json_extract(body,'$.capture_id') AS capture FROM assistant_messages WHERE capture IS NOT NULL
          UNION SELECT json_extract(body,'$.editing_capture') AS capture FROM assistant_composers WHERE capture IS NOT NULL"

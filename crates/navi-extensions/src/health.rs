@@ -1,9 +1,13 @@
 //! Typed, read-only local health data. A day with no recorded measurement
 //! is absent; neither the wire nor the host fabricates zero observations.
-use crate::{EventValue, RecordKind, io::civil as day, valid_extension_id};
+use crate::{
+    EventValue, RecordKind,
+    io::{civil as day, display_text},
+    valid_extension_id,
+};
 use jiff::civil::Date;
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -72,9 +76,6 @@ pub(crate) fn weight(kg: f64) -> bool {
 }
 fn id(value: &str) -> bool {
     !value.is_empty() && value.len() <= 180 && !value.chars().any(char::is_control)
-}
-fn label(value: &str, max: usize) -> bool {
-    !value.trim().is_empty() && value.chars().count() <= max && !value.chars().any(char::is_control)
 }
 fn timestamp(value: i64) -> bool {
     (0..=crate::MAX_SAFE_INTEGER).contains(&value)
@@ -158,7 +159,10 @@ impl WearableDayInput {
         self.sleep_score = self.sleep_score.filter(|n| *n <= 100);
         self.resting_hr = self.resting_hr.filter(|n| (1..=300).contains(n));
         self.hrv_ms = self.hrv_ms.filter(|n| *n <= 2_000);
-        self.hrv_status = self.hrv_status.take().filter(|value| label(value, 80));
+        self.hrv_status = self
+            .hrv_status
+            .take()
+            .filter(|value| display_text(value, 80));
         self.body_battery_high = self.body_battery_high.filter(|n| *n <= 100);
         self.steps = self.steps.filter(|n| *n <= 1_000_000);
         self.stress_avg = self.stress_avg.filter(|n| *n <= 100);
@@ -167,47 +171,19 @@ impl WearableDayInput {
         self.resting_burned_kcal = self.resting_burned_kcal.filter(|n| *n <= 100_000);
     }
 }
-trait DayRow {
-    fn day(&self) -> &str;
-    fn valid(&self) -> bool;
-}
-impl DayRow for NutritionDay {
-    fn day(&self) -> &str {
-        &self.day
-    }
-    fn valid(&self) -> bool {
-        day(&self.day).is_some()
-            && (1..=10_000).contains(&self.meals)
+impl NutritionDay {
+    fn valid_metrics(&self) -> bool {
+        (1..=10_000).contains(&self.meals)
             && [self.kcal, self.protein_g, self.carbs_g, self.fat_g]
                 .into_iter()
                 .all(|n| finite(n, 0.0, 1_000_000_000.0))
     }
 }
-impl DayRow for WeightDay {
-    fn day(&self) -> &str {
-        &self.day
-    }
-    fn valid(&self) -> bool {
-        day(&self.day).is_some() && weight(self.kg)
-    }
-}
-impl DayRow for BodyDay {
-    fn day(&self) -> &str {
-        &self.day
-    }
-    fn valid(&self) -> bool {
-        day(&self.day).is_some()
-            && finite(self.body_fat_percent, 3.0, 60.0)
+impl BodyDay {
+    fn valid_metrics(&self) -> bool {
+        finite(self.body_fat_percent, 3.0, 60.0)
             && finite(self.muscle_percent, 20.0, 95.0)
             && finite(self.water_percent, 25.0, 80.0)
-    }
-}
-impl DayRow for WearableDayInput {
-    fn day(&self) -> &str {
-        &self.day
-    }
-    fn valid(&self) -> bool {
-        self.measured() && self.valid_fields()
     }
 }
 
@@ -223,70 +199,58 @@ pub struct HealthInput {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub garmin: Option<Vec<WearableDayInput>>,
 }
-fn keep_rows<T: DayRow>(rows: &mut Option<Vec<T>>, allowed: bool, range: Option<(Date, Date)>) {
+
+fn filter_days<T>(
+    rows: Option<Vec<T>>,
+    allowed: bool,
+    range: Option<(Date, Date)>,
+    valid_day: impl Fn(&mut T) -> Option<&str>,
+) -> Option<Vec<T>> {
     if !allowed {
-        *rows = None;
-        return;
+        return None;
     }
-    if let Some(rows) = rows {
-        rows.retain(|row| {
-            row.valid()
-                && range.is_some_and(|(first, last)| {
-                    day(row.day()).is_some_and(|date| (first..=last).contains(&date))
-                })
-        });
-        rows.sort_by(|a, b| a.day().cmp(b.day()));
-        // Conflicting duplicate daily entries cannot invent a selected value.
-        let mut seen = HashSet::new();
-        let duplicates = rows
-            .iter()
-            .filter(|row| !seen.insert(row.day().to_owned()))
-            .map(|row| row.day().to_owned())
-            .collect::<HashSet<_>>();
-        rows.retain(|row| !duplicates.contains(row.day()));
-    }
-}
-impl HealthInput {
-    fn includes(&self, kind: HealthSeriesKind) -> bool {
-        match kind {
-            HealthSeriesKind::Nutrition => self.nutrition.is_some(),
-            HealthSeriesKind::Weight => self.weight.is_some(),
-            HealthSeriesKind::Body => self.body.is_some(),
-            HealthSeriesKind::Garmin => self.garmin.is_some(),
+    let rows = rows?;
+    let Some((first, last)) = range else {
+        return Some(Vec::new());
+    };
+    let mut by_day = BTreeMap::new();
+    for mut row in rows {
+        let Some(key) = valid_day(&mut row) else {
+            continue;
+        };
+        if day(key).is_some_and(|date| (first..=last).contains(&date)) {
+            by_day
+                .entry(key.to_owned())
+                .and_modify(|entry| *entry = None)
+                .or_insert(Some(row));
         }
     }
+    Some(by_day.into_values().flatten().collect())
+}
+
+impl HealthInput {
     /// Keeps only declared series and valid observations in the inclusive
     /// authorized date range. A missing range retains no observations.
-    pub fn filter(mut self, spec: &HealthSpec, range: Option<(Date, Date)>) -> Option<Self> {
-        if let Some(rows) = &mut self.garmin {
-            for row in rows {
+    /// Within each series, days with multiple valid rows are omitted.
+    pub fn filter(self, spec: &HealthSpec, range: Option<(Date, Date)>) -> Option<Self> {
+        use HealthSeriesKind::*;
+        let allowed = |kind| spec.series.contains(&kind);
+        let result = Self {
+            nutrition: filter_days(self.nutrition, allowed(Nutrition), range, |row| {
+                row.valid_metrics().then_some(&row.day)
+            }),
+            weight: filter_days(self.weight, allowed(Weight), range, |row| {
+                weight(row.kg).then_some(&row.day)
+            }),
+            body: filter_days(self.body, allowed(Body), range, |row| {
+                row.valid_metrics().then_some(&row.day)
+            }),
+            garmin: filter_days(self.garmin, allowed(Garmin), range, |row| {
                 row.sanitize();
-            }
-        }
-        keep_rows(
-            &mut self.nutrition,
-            spec.series.contains(&HealthSeriesKind::Nutrition),
-            range,
-        );
-        keep_rows(
-            &mut self.weight,
-            spec.series.contains(&HealthSeriesKind::Weight),
-            range,
-        );
-        keep_rows(
-            &mut self.body,
-            spec.series.contains(&HealthSeriesKind::Body),
-            range,
-        );
-        keep_rows(
-            &mut self.garmin,
-            spec.series.contains(&HealthSeriesKind::Garmin),
-            range,
-        );
-        spec.series
-            .iter()
-            .any(|kind| self.includes(*kind))
-            .then_some(self)
+                row.measured().then_some(&row.day)
+            }),
+        };
+        (result != Self::default()).then_some(result)
     }
 }
 
@@ -304,7 +268,7 @@ impl MealFoodInput {
     fn valid(&self) -> bool {
         let grams = self.grams;
         let slack = 1e-6;
-        label(&self.name, 80)
+        display_text(&self.name, 80)
             && finite(grams, f64::MIN_POSITIVE, 5000.0)
             && finite(self.kcal, 0.0, grams * 9.0 + slack)
             && [self.protein_g, self.carbs_g, self.fat_g]
@@ -365,7 +329,7 @@ impl RecordInput {
                     id(record_id)
                         && timestamp(*logged_at_ms)
                         && matches!(slot.as_str(), "breakfast" | "lunch" | "dinner" | "snack")
-                        && title.as_ref().is_none_or(|title| label(title, 160))
+                        && title.as_ref().is_none_or(|title| display_text(title, 160))
                         && !foods.is_empty()
                         && foods.len() <= 30
                         && foods.iter().all(MealFoodInput::valid)
@@ -380,9 +344,9 @@ impl RecordInput {
                         && timestamp(*logged_at_ms)
                         && composition
                             .as_ref()
-                            .is_none_or(|body| body.day == *day && body.valid())
+                            .is_none_or(|body| body.day == *day && body.valid_metrics())
                 }
-                Self::Garmin { summary } => summary.valid(),
+                Self::Garmin { summary } => summary.measured() && summary.valid_fields(),
                 Self::Event {
                     id,
                     owner,

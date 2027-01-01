@@ -1427,7 +1427,7 @@ fn hook_candidates_restore_only_with_exact_statement_rows_and_delete_atomically(
         .unwrap();
     assert_eq!(restore_file(&current, &path), Err(RestoreError::Unreadable));
     assert_eq!(count(), 1);
-    repository::remove(&current, &transaction.id).unwrap();
+    repository::remove_confirmed(&current, &transaction).unwrap();
     assert_eq!(count(), 0);
     // A valid source can restore the dormant proposal, but older data
     // cannot resurrect pending receipt-bound suggestions.

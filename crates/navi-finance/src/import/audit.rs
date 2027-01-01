@@ -376,6 +376,28 @@ pub enum MappingChange {
     Stale,
 }
 
+pub fn change_mapping(
+    c: &navi_storage::sqlite::Connection,
+    provider: Option<&str>,
+    name: &str,
+    expected: &Account,
+    replacement: Option<Account>,
+) -> Result<MappingChange, crate::repository::Error> {
+    use crate::repository;
+    let tx = c.unchecked_transaction()?;
+    if super::store::has_draft(&tx)? {
+        return Ok(MappingChange::Reviewing);
+    }
+    let mut rules = repository::rules(&tx)?;
+    if rules.exact_mapping(provider, name) != Some(expected) {
+        return Ok(MappingChange::Stale);
+    }
+    rules.set_mapping(provider, name, replacement);
+    repository::save_rules_in_transaction(&tx, &rules)?;
+    tx.commit()?;
+    Ok(MappingChange::Saved)
+}
+
 pub fn apply_recommendations(
     c: &navi_storage::sqlite::Connection,
     selected: &[Recommendation],
@@ -383,11 +405,7 @@ pub fn apply_recommendations(
 ) -> Result<MappingChange, crate::repository::Error> {
     use crate::repository;
     let tx = c.unchecked_transaction()?;
-    if tx.query_row(
-        "SELECT EXISTS(SELECT 1 FROM finance_import_drafts)",
-        [],
-        |r| r.get::<_, bool>(0),
-    )? {
+    if super::store::has_draft(&tx)? {
         return Ok(MappingChange::Reviewing);
     }
     let mut rules = repository::rules(&tx)?;
@@ -416,6 +434,37 @@ mod tests {
         journal::{self, Entry},
         repository,
     };
+
+    #[test]
+    fn mapping_edits_match_only_the_reviewed_provider_and_stop_for_open_drafts() {
+        let db = navi_storage::memory(&[crate::SCHEMA]).unwrap();
+        let cash = Account::parse("资产:Wallet").unwrap();
+        let bank = Account::parse("资产:Bank").unwrap();
+        let food = defaults::expense("餐饮");
+        let mut rules = Rules::default();
+        rules.remember_payee("Coffee", food.clone());
+        rules.set_mapping(Some("wechat"), "Coffee", Some(cash.clone()));
+        repository::save_rules(&db, &rules).unwrap();
+        let edit = |provider, expected: &Account, replacement| {
+            change_mapping(&db, provider, "Coffee", expected, replacement).unwrap()
+        };
+        assert_eq!(edit(Some("alipay"), &cash, None), MappingChange::Stale);
+        assert_eq!(
+            edit(Some("wechat"), &cash, Some(bank.clone())),
+            MappingChange::Saved
+        );
+        assert_eq!(edit(Some("wechat"), &cash, None), MappingChange::Stale);
+        assert_eq!(edit(None, &food, None), MappingChange::Saved);
+        db.execute(
+            "INSERT INTO finance_import_drafts(singleton,body) VALUES(1,'{}')",
+            [],
+        )
+        .unwrap();
+        assert_eq!(edit(Some("wechat"), &bank, None), MappingChange::Reviewing);
+        let stored = repository::rules(&db).unwrap();
+        assert!(stored.payees.is_empty());
+        assert_eq!(stored.exact_mapping(Some("wechat"), "Coffee"), Some(&bank));
+    }
 
     #[test]
     fn repeated_corrections_can_resolve_mixed_history_but_refunds_are_not_votes() {

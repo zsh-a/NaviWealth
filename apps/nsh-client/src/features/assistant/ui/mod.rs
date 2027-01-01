@@ -24,7 +24,7 @@ use nsh_core::{element::NavPage, picker::PickRequest, prelude::*};
 
 use crate::{
     features::{assistant, assistant::model::Role},
-    i18n::s,
+    i18n::{catalog::copy, s},
     infrastructure::{clock, photos},
     shell::{
         components::parts::{status_bar, top_bar},
@@ -44,10 +44,6 @@ use navi_health::{meal::Day, recognition::Lang};
 
 #[derive(Clone, Copy)]
 struct PreviewPhoto(crate::features::records::ui::viewer::Viewer);
-
-fn copy(en: &'static str, zh: &'static str) -> &'static str {
-    if s().lang == Lang::Zh { zh } else { en }
-}
 
 fn format_time_hm(ms: i64) -> String {
     let dt = clock::zoned(ms).datetime();
@@ -388,7 +384,7 @@ pub(crate) fn page() -> NavPage {
     });
     let show_directory = move || {
         dismiss_keyboard();
-        assistant::refresh_directory();
+        assistant::refresh_summaries();
         tools.menu.set(false);
         panel.set(Panel::Directory);
     };

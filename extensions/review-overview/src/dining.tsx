@@ -1,19 +1,11 @@
 import { DesignGoalAction } from "naviwealth/native";
 import { displayAmount } from "naviwealth-sdk/money";
 import type { NaviExtension } from "naviwealth-sdk/types";
-import {
-  ActionRow,
-  DesignText,
-  DisclosureChevron,
-  pressed,
-  Reveal,
-  type RowListItem,
-} from "naviwealth-sdk/ui";
+import { ActionRow, DesignText, Reveal, type RowListItem } from "naviwealth-sdk/ui";
 import { computed, signal, View } from "nsh";
-import { Button } from "nsh/base";
 import { dated } from "./format";
 import { tr } from "./i18n";
-import { Footnote, Rows } from "./ui";
+import { DisclosureRow, Footnote, Rows } from "./ui";
 
 type Dining = NaviExtension.ReviewDining;
 type Group = NaviExtension.ReviewDiningGroup;
@@ -114,28 +106,7 @@ export function DiningStory(props: {
           </View>
         }
       >
-        <Button
-          testID="extension-action-dining"
-          accessibilityState={{ expanded: open() }}
-          accessibilityLabel={[model().title, model().subtitle].join(" · ")}
-          activeStyle={pressed("row")}
-          onPress={() => open.set(!open())}
-          style={{
-            minHeight: 56,
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 10,
-            paddingVertical: 8,
-          }}
-        >
-          <View style={{ flex: 1, gap: 4 }}>
-            <DesignText variant="body">{model().title}</DesignText>
-            <DesignText variant="caption" tone="muted">
-              {model().subtitle}
-            </DesignText>
-          </View>
-          <DisclosureChevron expanded={open()} />
-        </Button>
+        <DisclosureRow testID="extension-action-dining" open={open} model={model} />
       </Reveal>
     </If>
   );

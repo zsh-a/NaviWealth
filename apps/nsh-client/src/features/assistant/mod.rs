@@ -150,7 +150,7 @@ fn read_conversations(
     connection: &rusqlite::Connection,
     preferred: Option<String>,
 ) -> Result<LoadedConversations, String> {
-    let summaries = read_summaries(connection)?;
+    let summaries = store::threads(connection)?;
     let selected = preferred
         .filter(|id| summaries.iter().any(|s| &s.id == id))
         .or_else(|| summaries.iter().find(|s| s.main).map(|s| s.id.clone()));
@@ -213,12 +213,8 @@ pub fn thread_list() -> Vec<ThreadSummary> {
     reads().history.with(|list| list.as_ref().clone())
 }
 
-fn read_summaries(connection: &rusqlite::Connection) -> Result<Vec<ThreadSummary>, String> {
-    store::threads(connection)
-}
-
 fn stored_summaries() -> Result<Vec<ThreadSummary>, String> {
-    local(read_summaries)
+    local(store::threads)
 }
 
 fn refresh_summaries() {

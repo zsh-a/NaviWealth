@@ -2,7 +2,7 @@
 //! untrusted estimates; catalog values and consumed amounts are computed here.
 
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::Value;
 use thiserror::Error;
 
 use crate::{
@@ -35,36 +35,6 @@ impl Lang {
     }
 }
 
-pub fn response_schema() -> Value {
-    let nutrient = json!({"type":"number","minimum":0,"maximum":100});
-    // Optional values are required-but-nullable: strict providers demand
-    // every property be listed, and null is how the model says unknown.
-    let maybe = json!({"anyOf":[nutrient,{"type":"null"}]});
-    let sodium_mg =
-        json!({"anyOf":[{"type":"number","minimum":0,"maximum":40000},{"type":"null"}]});
-    json!({
-        "type":"object","additionalProperties":false,"required":["title","foods"],
-        "properties":{
-            "title":{"type":"string"},
-            "foods":{"type":"array","items":{
-                "type":"object","additionalProperties":false,
-                "required":["name","grams","per_100g","catalog_id","confidence"],
-                "properties":{
-                    "name":{"type":"string"},
-                    "grams":{"type":"number","exclusiveMinimum":0,"maximum":5000},
-                    "per_100g":{"type":"object","additionalProperties":false,
-                        "required":["kcal","protein","carbs","fat","fiber","sugars","sat_fat","sodium_mg"],
-                        "properties":{"kcal":{"type":"number","minimum":0,"maximum":900},
-                            "protein":nutrient,"carbs":nutrient,"fat":nutrient,
-                            "fiber":maybe,"sugars":maybe,"sat_fat":maybe,"sodium_mg":sodium_mg}},
-                    "catalog_id":{"anyOf":[{"type":"string"},{"type":"null"}]},
-                    "confidence":{"type":"string","enum":["high","medium","low"]}
-                }
-            }}
-        }
-    })
-}
-
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Recognition {
     pub title: Option<String>,
@@ -72,45 +42,6 @@ pub struct Recognition {
     /// Kept in the editable draft so a host can display this consistently.
     /// Strict validation never silently drops a food.
     pub skipped: usize,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct MealEstimate {
-    pub recognition: Recognition,
-    pub model: String,
-    pub prompt_version: String,
-    /// Only provider identity, token counts, and terminal reason; never raw
-    /// response blocks, photos, prompts, reasoning, or credentials.
-    pub diagnostics: Value,
-}
-
-impl MealEstimate {
-    /// Host-neutral primitive JSON for the Flutter bridge. The source is
-    /// assigned here after catalog validation rather than trusted from a model.
-    pub fn adapter_json(&self) -> Value {
-        let foods: Vec<Value> = self
-            .recognition
-            .foods
-            .iter()
-            .map(|food| {
-                let (source, catalog_id) = match &food.source {
-                    FoodSource::Catalog { fdc_id } => {
-                        (format!("USDA FDC {fdc_id}"), Some(fdc_id.as_str()))
-                    }
-                    FoodSource::Estimate => ("model_estimate".to_owned(), None),
-                    FoodSource::ExtensionEstimate => ("extension_estimate".to_owned(), None),
-                    FoodSource::Manual => ("manual".to_owned(), None),
-                };
-                json!({"name":food.name,"grams":food.grams,"per_100g":food.per_100g,
-                "source":source,"catalog_id":catalog_id,"confidence":food.confidence,
-                "estimated_grams":food.estimated_grams,"nutrients":food.amount()})
-            })
-            .collect();
-        json!({"foods":foods,"model":self.model,"prompt_version":self.prompt_version,
-            "title":self.recognition.title,"skipped":self.recognition.skipped,
-            "provider":self.diagnostics.get("provider"),"usage":self.diagnostics.get("usage"),
-            "finish_reason":self.diagnostics.get("finish_reason")})
-    }
 }
 
 /// The optional extras the model kept in a per-100 g object: fibre, sugars
@@ -150,10 +81,6 @@ pub enum RecognitionError {
     UnknownCatalog,
     #[error("The response contains too many foods")]
     TooManyFoods,
-    #[error("The model response was truncated")]
-    Truncated,
-    #[error("The model refused recognition")]
-    Refused,
 }
 
 /// Strict JSON parsing; no extraction from prose, silent catalog substitution,
@@ -247,6 +174,7 @@ pub fn parse_recognition(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
     fn parse(value: Value) -> Result<Recognition, RecognitionError> {
         let mut id = 0;
         parse_recognition(&value.to_string(), &mut || {
@@ -263,6 +191,12 @@ mod tests {
     fn catalog_is_authoritative_and_amount_is_computed() {
         let recognition = parse(json!({"title":"Rice","foods":[item()]})).unwrap();
         let rice = &recognition.foods[0];
+        assert_eq!(
+            rice.source,
+            FoodSource::Catalog {
+                fdc_id: "168878".into()
+            }
+        );
         assert_eq!(rice.per_100g.kcal, 130.0);
         assert_eq!(rice.amount().kcal, 195.0);
         assert_eq!(rice.estimated_grams, Some(150.0));
@@ -388,26 +322,5 @@ mod tests {
         // White rice: 0.4 g fibre, 1 mg sodium per 100 g.
         assert!((extra.fiber - 0.4).abs() < 1e-9);
         assert!((extra.sodium - 0.001).abs() < 1e-9);
-    }
-
-    #[test]
-    fn estimate_adapter_preserves_provenance_and_catalog_truth() {
-        let result = MealEstimate {
-            recognition: parse(json!({"title":"Rice","foods":[item()]})).unwrap(),
-            model: "actual-model".into(),
-            prompt_version: "fixture-v1".into(),
-            diagnostics: json!({"provider":"anthropic", "usage":{"input_tokens":12,"output_tokens":5}, "finish_reason":"stop"}),
-        };
-        assert_eq!(result.recognition.foods[0].amount().kcal, 195.0);
-        assert_eq!(result.adapter_json()["usage"]["input_tokens"], 12);
-        assert_eq!(result.adapter_json()["usage"]["output_tokens"], 5);
-        assert_eq!(result.adapter_json()["provider"], "anthropic");
-        assert_eq!(result.adapter_json()["finish_reason"], "stop");
-        assert_eq!(result.adapter_json()["model"], "actual-model");
-        assert_eq!(result.adapter_json()["prompt_version"], "fixture-v1");
-        assert_eq!(
-            result.adapter_json()["foods"][0]["source"],
-            "USDA FDC 168878"
-        );
     }
 }

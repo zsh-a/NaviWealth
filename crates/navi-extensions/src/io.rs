@@ -1,6 +1,9 @@
 //! What an extension receives (a snapshot filtered by its grants) and what it returns.
 
-use std::{collections::BTreeMap, ops::RangeInclusive};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    ops::RangeInclusive,
+};
 
 use jiff::{Span, civil::Date};
 use serde::{Deserialize, Serialize};
@@ -156,7 +159,30 @@ impl Scope {
 
 /// Exact signed native amount/quantity strings never pass through JS numbers.
 pub(crate) fn exact_integer(value: &str) -> bool {
-    value.parse::<i64>().is_ok_and(|n| n.to_string() == value)
+    parse_exact_integer(value).is_some()
+}
+
+pub(crate) fn parse_exact_integer(value: &str) -> Option<i64> {
+    value.parse::<i64>().ok().filter(|n| n.to_string() == value)
+}
+
+pub(crate) fn valid_rate_currency(value: &str) -> bool {
+    matches!(value, "HKD" | "USD")
+}
+
+pub(crate) fn currency(value: &str) -> bool {
+    value == "CNY" || valid_rate_currency(value)
+}
+
+pub(crate) fn missing_currencies(values: &[String]) -> bool {
+    let mut seen = BTreeSet::new();
+    values
+        .iter()
+        .all(|value| valid_rate_currency(value) && seen.insert(value))
+}
+
+pub(crate) fn display_text(value: &str, max: usize) -> bool {
+    !value.trim().is_empty() && value.chars().count() <= max && !value.chars().any(char::is_control)
 }
 
 /// An explicitly nullable wire property must still be present.

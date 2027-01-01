@@ -35,13 +35,40 @@ pub struct Rules {
 }
 
 impl Rules {
+    pub fn exact_mapping(&self, provider: Option<&str>, name: &str) -> Option<&Account> {
+        match provider {
+            Some(key) => self.methods.get(key)?.get(name),
+            None => self.payees.get(name),
+        }
+    }
+
+    pub fn set_mapping(
+        &mut self,
+        provider: Option<&str>,
+        name: &str,
+        replacement: Option<Account>,
+    ) {
+        match (provider, replacement) {
+            (Some(p), Some(account)) => {
+                self.methods
+                    .entry(p.to_owned())
+                    .or_default()
+                    .insert(name.to_owned(), account);
+            }
+            (Some(p), None) => {
+                self.forget_method(p, name);
+            }
+            (None, Some(category)) => self.remember_payee(name, category),
+            (None, None) => {
+                self.payees.remove(name);
+            }
+        }
+    }
+
     /// Remembers that `method` on `provider`'s statements is `account`.
     pub fn remember_method(&mut self, provider: Provider, method: &str, account: Account) {
         if account.is_cash() {
-            self.methods
-                .entry(provider.key().to_owned())
-                .or_default()
-                .insert(method.to_owned(), account);
+            self.set_mapping(Some(provider.key()), method, Some(account));
         }
     }
 
@@ -81,7 +108,7 @@ impl Rules {
     /// then falls back to one unambiguous card, including a different spelling
     /// of a known bank's name in a receipt and a statement.
     pub fn resolve_method(&self, provider: &Provider, method: &str) -> Option<Account> {
-        if let Some(exact) = self.methods.get(provider.key()).and_then(|m| m.get(method)) {
+        if let Some(exact) = self.exact_mapping(Some(provider.key()), method) {
             return Some(exact.clone());
         }
         let target = card_signature(method)?;

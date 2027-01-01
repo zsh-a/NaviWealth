@@ -33,7 +33,6 @@ from __future__ import annotations
 
 import argparse
 import csv
-import hashlib
 import json
 import pathlib
 import sys
@@ -184,17 +183,6 @@ def fnv1a64(rows: list[dict[str, str]]) -> int:
         h ^= byte
         h = (h * 0x100000001B3) & 0xFFFFFFFFFFFFFFFF
     return h
-
-
-# Used by tests (and humans) that want a SHA256 cross-check rather than
-# the FNV variant the loader compares against. Kept here so the build
-# script and the Dart loader agree on which bytes are canonical.
-def sha256_canonical(rows: list[dict[str, str]]) -> str:
-    h = hashlib.sha256()
-    for row in rows:
-        h.update(json.dumps(row, ensure_ascii=False, sort_keys=True).encode())
-        h.update(b"\n")
-    return h.hexdigest()
 
 
 if __name__ == "__main__":

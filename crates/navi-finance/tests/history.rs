@@ -85,11 +85,15 @@ fn backfill_revision_retries_stale_results_and_binding_archive() {
         book.position(&s, date(2026, 11, 12)).unwrap().value,
         Some(60000)
     );
-    let latest = history::daily_history(&c, Some(&s.id), 1).unwrap();
-    assert_eq!(latest.len(), 1);
+    let day = date(2026, 11, 12);
+    let closes = history::chart_closes(&c, &b, day, day).unwrap();
+    assert_eq!(closes.len(), 1);
+    assert_eq!(closes[0].latest.close, 6_000_000);
+    let key = closes[0].latest.key();
+    let versions = history::close_versions_page(&c, &s.id, &key, 0, 2).unwrap();
     assert_eq!(
-        latest[0].iter().map(|r| r.close).collect::<Vec<_>>(),
-        [5_000_000, 6_000_000]
+        versions.items.iter().map(|r| r.close).collect::<Vec<_>>(),
+        [6_000_000, 5_000_000]
     );
     catalog::bind(
         &c,
@@ -99,12 +103,8 @@ fn backfill_revision_retries_stale_results_and_binding_archive() {
         },
     )
     .unwrap();
-    assert!(
-        history::daily_history(&c, Some(&s.id), 10)
-            .unwrap()
-            .is_empty()
-    );
-    assert_eq!(history::daily_history(&c, None, 10).unwrap().len(), 2);
+    assert!(history::close_versions_page(&c, &s.id, &key, 0, 2).is_err());
+    assert_eq!(history::revisions(&c, &b, day, day).unwrap().len(), 2);
     assert!(history::save_bars(&c, &b, &[bar(3, 4_100_000)], now).is_err());
     assert_eq!(
         history::bars(&c, &b, date(2026, 11, 1), date(2026, 11, 14))
@@ -214,6 +214,35 @@ fn market_chart_requires_current_listing_and_manual_price_only_overrides_valuati
         |binding: &SecurityBinding| history::chart::timeline(binding, day, vec![], &marks, None).0;
     assert!(prices(&other).is_empty());
     assert_eq!(prices(&b).len(), 1);
+    let sampled = Quote {
+        security: s.id.clone(),
+        day,
+        price: quote.price,
+    };
+    assert!(
+        market::price_source(&c, &sampled, &[other], &marks)
+            .unwrap()
+            .is_none()
+    );
+    assert!(matches!(
+        market::price_source(&c, &sampled, std::slice::from_ref(&b), &marks).unwrap(),
+        Some(market::PriceSource::Sampled {
+            previous_close: false,
+            ..
+        })
+    ));
+    let now = ts("2026-11-15T04:00:00Z");
+    let snapshot_source = || {
+        navi_finance::valuation::record_current(&c, date(2026, 11, 15), now)
+            .unwrap()
+            .body
+            .holdings[0]
+            .source
+            .clone()
+    };
+    assert_eq!(snapshot_source(), "tencent");
+    history::save_bars(&c, &b, &[bar(12, quote.price)], now).unwrap();
+    assert_eq!(snapshot_source(), "eastmoney");
     let manual = Quote {
         security: s.id.clone(),
         day,
@@ -221,9 +250,13 @@ fn market_chart_requires_current_listing_and_manual_price_only_overrides_valuati
     };
     store::set_quote(&c, &manual, day).unwrap();
     assert!(history::has_manual_price(&c, &manual).unwrap());
+    assert_eq!(snapshot_source(), "manual");
     let book = market::valued_book(&c, store::load(&c).unwrap()).unwrap();
     assert_eq!(book.dated_prices(&s, day)[&day], manual.price);
     assert_eq!(prices(&b)[&day], quote.price);
+    c.execute("UPDATE finance_quotes SET day='2026-11-12T00:00:00+00'", [])
+        .unwrap();
+    assert_eq!(snapshot_source(), "manual");
 }
 
 #[test]
@@ -428,5 +461,8 @@ fn restored_history_rejects_corrupt_audit_identity_and_received_time() {
         .into_iter()
         .last()
         .unwrap();
-    assert!(history::effective_bar(&c, &q).unwrap().is_none());
+    assert!(matches!(
+        market::price_source(&c, &q, &[b], &[]).unwrap(),
+        Some(market::PriceSource::Manual)
+    ));
 }

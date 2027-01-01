@@ -16,16 +16,13 @@ use crate::{
     ReviewSection, ReviewSelection, Scope, ServiceCall, TodayAction, ValuationAction,
     ValuationCloseKey,
     asset_history::asset_history_scope,
-    io::civil,
+    io::{civil, valid_rate_currency},
     portfolio::valid_portfolio_id,
     record_query::{checked_day_interval, checked_interval, valid_kinds},
     review::review_scope,
     snapshot::{check_snapshot_id, snapshot_detail_id, snapshot_scope},
     today::today_scope,
-    valuation::{
-        check_security, historical_rate_scope, price_scope, valid_rate_currency,
-        valuation_feature_scope,
-    },
+    valuation::{check_security, historical_rate_scope, price_scope, valuation_feature_scope},
 };
 
 /// CNY spending after refunds. The total and count include categories

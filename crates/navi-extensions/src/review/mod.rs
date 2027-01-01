@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     EventValue, Manifest, Page, PageRequest, PageTab, RecordKind, Scope, ValueSpec,
-    io::{civil, exact_integer, required_nullable},
+    io::{civil, parse_exact_integer, required_nullable},
     portfolio::valid_portfolio_id,
 };
 
@@ -1024,10 +1024,9 @@ fn check_spans(
 }
 
 fn amount(value: &str) -> Result<i128, String> {
-    if !exact_integer(value) {
-        return Err("Review amount must be canonical native minor units".into());
-    }
-    Ok(i128::from(value.parse::<i64>().expect("checked exact i64")))
+    parse_exact_integer(value)
+        .map(i128::from)
+        .ok_or_else(|| "Review amount must be canonical native minor units".into())
 }
 
 /// Native period flow sums accumulate in i128 to preserve exact totals
@@ -1069,11 +1068,7 @@ fn reading_fact_id(id: &str) -> bool {
 
 impl ReviewReadingDetail {
     pub fn check(&self, manifest: &Manifest, today: &str) -> Result<(), String> {
-        let spec = manifest
-            .inputs
-            .review
-            .as_ref()
-            .ok_or("missing Review input spec")?;
+        let spec = manifest.review_spec()?;
         spec.check_reading_details()?;
         spec.check_selection(&self.selection)?;
         check_spans(
@@ -1206,11 +1201,7 @@ impl ReviewSummary {
         if !serde_json::to_vec(self).is_ok_and(|bytes| bytes.len() <= MAX_REVIEW_RESULT_BYTES) {
             return Err("Review summary exceeds 176 KiB".into());
         }
-        let spec = manifest
-            .inputs
-            .review
-            .as_ref()
-            .ok_or("missing Review input spec")?;
+        let spec = manifest.review_spec()?;
         spec.check_selection(&self.selection)?;
         let (from, to, _) = check_spans(
             self.selection,

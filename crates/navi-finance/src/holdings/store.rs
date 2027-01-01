@@ -69,6 +69,31 @@ pub fn load(c: &Connection) -> Result<Book, Error> {
     book.quotes = manual_quotes(c, &book.securities)?;
     Ok(book)
 }
+pub fn manual_price(
+    c: &Connection,
+    security: &str,
+    day: Date,
+) -> navi_storage::sqlite::Result<Option<i64>> {
+    c.query_row(
+        "SELECT price FROM finance_quotes WHERE security=?1 AND day=?2",
+        params![security, day.to_string()],
+        |row| row.get(0),
+    )
+    .optional()
+}
+
+pub fn quote_revision(
+    c: &Connection,
+    security: &str,
+    day: Date,
+) -> navi_storage::sqlite::Result<i64> {
+    c.query_row(
+        "SELECT max(id) FROM finance_price_audit WHERE kind='manual_quote' AND item_key=?1 AND day=?2",
+        params![security, day.to_string()],
+        |row| row.get(0),
+    )
+}
+
 pub fn manual_quotes(c: &Connection, securities: &[Security]) -> Result<Vec<Quote>, Error> {
     let mut quotes = Vec::new();
     let mut query = c.prepare("SELECT security,day,price FROM finance_quotes ORDER BY day")?;
@@ -142,8 +167,7 @@ pub(crate) fn validate_loaded(
     Ok(())
 }
 
-fn saved(tx: &SqlTransaction<'_>) -> Result<Saved, Error> {
-    let book = load(tx)?;
+fn saved(tx: &SqlTransaction<'_>, book: Book) -> Result<Saved, Error> {
     book.validate_values()?;
     // Retained network marks participate in valuation after every trade,
     // including backdated changes. Reject overflow before committing either
@@ -157,7 +181,13 @@ fn saved(tx: &SqlTransaction<'_>) -> Result<Saved, Error> {
         accounts: repository::accounts(tx)?,
     })
 }
-fn rebuild(tx: &SqlTransaction<'_>, security: &Security, book: &Book) -> Result<(), Error> {
+fn rebuild(tx: &SqlTransaction<'_>, id: &str) -> Result<Book, Error> {
+    let book = load(tx)?;
+    let security = book
+        .securities
+        .iter()
+        .find(|s| s.id == id)
+        .ok_or(Error::Missing)?;
     let (_, entries) = replay(security, &book.trades, Date::MAX)?;
     // Foreign sources are never overwritten by a generated trade id.
     for entry in &entries {
@@ -178,7 +208,7 @@ fn rebuild(tx: &SqlTransaction<'_>, security: &Security, book: &Book) -> Result<
     for entry in entries {
         repository::save_investment(tx, &entry)?;
     }
-    Ok(())
+    Ok(book)
 }
 use navi_storage::sqlite::OptionalExtension;
 
@@ -206,6 +236,24 @@ pub fn insert_security(tx: &SqlTransaction<'_>, s: &Security) -> Result<(), Erro
     tx.execute(
         "INSERT INTO finance_securities(id,name,name_key,account) VALUES(?1,?2,?3,?4)",
         params![s.id, s.name, s.name.to_lowercase(), s.account.as_str()],
+    )?;
+    Ok(())
+}
+
+fn insert_trade(tx: &SqlTransaction<'_>, trade: &Trade) -> Result<(), Error> {
+    tx.execute(
+        "INSERT INTO finance_trades(id,security,at,kind,quantity,price,amount,fee,cash) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)",
+        params![
+            trade.id,
+            trade.security,
+            trade.at.to_string(),
+            serde_json::to_string(&trade.kind).map_err(|_| Error::Invalid)?,
+            trade.quantity,
+            trade.price,
+            trade.amount,
+            trade.fee,
+            trade.cash.as_ref().map(Account::as_str),
+        ],
     )?;
     Ok(())
 }
@@ -258,14 +306,8 @@ pub fn add_trade_in_transaction(
     {
         return Err(Error::Cash);
     }
-    tx.execute("INSERT INTO finance_trades(id,security,at,kind,quantity,price,amount,fee,cash) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)",params![trade.id,trade.security,trade.at.to_string(),serde_json::to_string(&trade.kind).map_err(|_|Error::Invalid)?,trade.quantity,trade.price,trade.amount,trade.fee,trade.cash.as_ref().map(Account::as_str)])?;
-    let book = load(tx)?;
-    let s = book
-        .securities
-        .iter()
-        .find(|s| s.id == trade.security)
-        .ok_or(Error::Missing)?;
-    rebuild(tx, s, &book)?;
+    insert_trade(tx, trade)?;
+    let book = rebuild(tx, &trade.security)?;
     if let Some(binding) = binding {
         if binding.security != trade.security {
             return Err(Error::Invalid);
@@ -275,7 +317,7 @@ pub fn add_trade_in_transaction(
             _ => Error::Invalid,
         })?;
     }
-    saved(tx)
+    saved(tx, book)
 }
 
 pub fn remove_trade(c: &Connection, id: &str) -> Result<Saved, Error> {
@@ -298,14 +340,7 @@ pub fn remove_trade_in_transaction(tx: &SqlTransaction<'_>, id: &str) -> Result<
             [format!("trade:{id}")],
         )?;
     }
-    let book = load(tx)?;
-    let s = book
-        .securities
-        .iter()
-        .find(|s| s.id == trade.security)
-        .ok_or(Error::Missing)?;
-    rebuild(tx, s, &book)?;
-    saved(tx)
+    saved(tx, rebuild(tx, &trade.security)?)
 }
 
 /// Atomically edits an existing trade and recalculates all generated journal
@@ -365,14 +400,7 @@ pub fn update_trade_in_transaction(
             trade.id,
         ],
     )?;
-    let book = load(tx)?;
-    let s = book
-        .securities
-        .iter()
-        .find(|s| s.id == trade.security)
-        .ok_or(Error::Missing)?;
-    rebuild(tx, s, &book)?;
-    saved(tx)
+    saved(tx, rebuild(tx, &trade.security)?)
 }
 
 /// Restores a previously deleted trade atomically (guarded Undo). Rejects
@@ -404,28 +432,8 @@ pub fn restore_trade_in_transaction(
     {
         return Err(Error::Cash);
     }
-    tx.execute(
-        "INSERT INTO finance_trades(id,security,at,kind,quantity,price,amount,fee,cash) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)",
-        params![
-            trade.id,
-            trade.security,
-            trade.at.to_string(),
-            serde_json::to_string(&trade.kind).map_err(|_| Error::Invalid)?,
-            trade.quantity,
-            trade.price,
-            trade.amount,
-            trade.fee,
-            trade.cash.as_ref().map(Account::as_str),
-        ],
-    )?;
-    let book = load(tx)?;
-    let s = book
-        .securities
-        .iter()
-        .find(|s| s.id == trade.security)
-        .ok_or(Error::Missing)?;
-    rebuild(tx, s, &book)?;
-    saved(tx)
+    insert_trade(tx, trade)?;
+    saved(tx, rebuild(tx, &trade.security)?)
 }
 
 /// Renames an existing security while preserving its internal id, account,
@@ -455,20 +463,13 @@ pub fn rename_security_in(tx: &SqlTransaction<'_>, id: &str, name: &str) -> Resu
         return Err(Error::Duplicate);
     }
     if updated.name == existing.name {
-        return saved(tx);
+        return saved(tx, before);
     }
     tx.execute(
         "UPDATE finance_securities SET name=?1,name_key=?2 WHERE id=?3",
         params![updated.name, next_key, id],
     )?;
-    let book = load(tx)?;
-    let s = book
-        .securities
-        .iter()
-        .find(|s| s.id == id)
-        .ok_or(Error::Missing)?;
-    rebuild(tx, s, &book)?;
-    saved(tx)
+    saved(tx, rebuild(tx, id)?)
 }
 
 pub fn set_quote(c: &Connection, quote: &Quote, today: Date) -> Result<Saved, Error> {
@@ -481,8 +482,7 @@ pub fn set_quote(c: &Connection, quote: &Quote, today: Date) -> Result<Saved, Er
 /// Withdraws an existing manual price observation and records its audit entry.
 pub fn remove_quote(c: &Connection, quote: &Quote) -> Result<Saved, Error> {
     let tx = c.unchecked_transaction()?;
-    retract_quote(&tx, quote)?;
-    let result = saved(&tx)?;
+    let result = retract_quote(&tx, quote)?;
     tx.commit()?;
     Ok(result)
 }
@@ -507,7 +507,7 @@ pub fn set_quote_in_transaction(
         &quote.day.to_string(),
         &serde_json::json!({"security":quote.security,"day":quote.day.to_string(),"price":quote.price}),
     )?;
-    let result = saved(tx)?;
+    let result = saved(tx, load(tx)?)?;
     // Validate mark-to-market arithmetic before committing a price.
     result
         .book
@@ -516,7 +516,7 @@ pub fn set_quote_in_transaction(
 }
 
 /// Withdraw the confirmed manual observation, retaining an explicit price audit entry.
-pub fn retract_quote(tx: &SqlTransaction<'_>, quote: &Quote) -> Result<(), Error> {
+pub fn retract_quote(tx: &SqlTransaction<'_>, quote: &Quote) -> Result<Saved, Error> {
     if tx.execute(
         "DELETE FROM finance_quotes WHERE security=?1 AND day=?2 AND price=?3",
         params![quote.security, quote.day.to_string(), quote.price],
@@ -531,6 +531,5 @@ pub fn retract_quote(tx: &SqlTransaction<'_>, quote: &Quote) -> Result<(), Error
         &quote.day.to_string(),
         &serde_json::json!({"security":quote.security,"day":quote.day.to_string(),"price":quote.price,"retracted":true}),
     )?;
-    saved(tx)?;
-    Ok(())
+    saved(tx, load(tx)?)
 }

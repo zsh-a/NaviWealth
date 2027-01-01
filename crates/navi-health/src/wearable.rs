@@ -19,71 +19,8 @@ impl DateSpan {
         (from <= to).then_some(Self { from, to })
     }
 
-    /// Inclusive number of calendar days in this span.
-    pub fn len_days(self) -> usize {
-        self.to.days_since(self.from).max(0) as usize + 1
-    }
-
     pub fn contains(self, day: Day) -> bool {
         day >= self.from && day <= self.to
-    }
-
-    /// Sub-spans inside `self` not covered by any span in `covered`, oldest first.
-    pub fn uncovered(self, covered: &[DateSpan]) -> Vec<DateSpan> {
-        let merged = merge_spans(covered.iter().copied());
-        let mut cursor = self.from;
-        let mut gaps = Vec::new();
-        for part in merged {
-            if part.to < cursor {
-                continue;
-            }
-            if part.from > self.to {
-                break;
-            }
-            if part.from > cursor {
-                gaps.push(DateSpan {
-                    from: cursor,
-                    to: part.from.plus_days(-1),
-                });
-            }
-            if part.to >= self.to {
-                return gaps;
-            }
-            let next = part.to.plus_days(1);
-            if next <= cursor {
-                return gaps;
-            }
-            cursor = next;
-        }
-        gaps.push(DateSpan {
-            from: cursor,
-            to: self.to,
-        });
-        gaps
-    }
-
-    /// Splits `self` into contiguous chunks of at most `max_days` inclusive days,
-    /// ordered newest chunk first so interactive views populate recent dates first.
-    pub fn split_newest_first(self, max_days: usize) -> Vec<DateSpan> {
-        let step = max_days.max(1).min(i32::MAX as usize) as i32;
-        let mut chunks = Vec::new();
-        let mut end = self.to;
-        loop {
-            let start = end.plus_days(1 - step).max(self.from);
-            chunks.push(DateSpan {
-                from: start,
-                to: end,
-            });
-            if start <= self.from {
-                break;
-            }
-            let prev = start.plus_days(-1);
-            if prev >= end {
-                break;
-            }
-            end = prev;
-        }
-        chunks
     }
 }
 
@@ -215,7 +152,7 @@ mod tests {
     }
 
     #[test]
-    fn date_spans_merge_find_gaps_and_split_newest_first() {
+    fn date_spans_merge_overlapping_and_adjacent_days() {
         assert!(DateSpan::new(day("2026-11-10"), day("2026-11-09")).is_none());
         let merged = merge_spans([
             span("2026-10-10", "2026-10-20"),
@@ -230,33 +167,6 @@ mod tests {
                 span("2026-11-01", "2026-11-05"),
             ]
         );
-
-        let gaps = span("2026-09-20", "2026-11-10").uncovered(&merged);
-        assert_eq!(
-            gaps,
-            [
-                span("2026-09-20", "2026-09-30"),
-                span("2026-10-26", "2026-10-31"),
-                span("2026-11-06", "2026-11-10"),
-            ]
-        );
-        assert!(
-            span("2026-10-05", "2026-10-20")
-                .uncovered(&merged)
-                .is_empty()
-        );
-
-        let chunks = span("2026-09-01", "2026-11-15").split_newest_first(30);
-        assert_eq!(
-            chunks,
-            [
-                span("2026-10-17", "2026-11-15"),
-                span("2026-09-17", "2026-10-16"),
-                span("2026-09-01", "2026-09-16"),
-            ]
-        );
-        assert!(chunks.iter().all(|c| c.len_days() <= 30));
-        assert_eq!(merge_spans(chunks), [span("2026-09-01", "2026-11-15")]);
     }
 
     #[test]
